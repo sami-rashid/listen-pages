@@ -24,7 +24,8 @@ The tests take a second and don't need the voice model. For a real run:
 | File | What it holds |
 |---|---|
 | `src/listen_pages/build.py` | The whole pipeline: read the document, apply the script, group phrases, make the voice, build the page |
-| `src/listen_pages/page.html` | The player |
+| `src/listen_pages/pdf.py` | Reads a PDF: its parts and their order, what to say, and where the words are on the page |
+| `src/listen_pages/page.html` | The player, for both kinds of page |
 | `src/listen_pages/guide.md` | The instructions every assistant follows. The one place for the script format |
 | `src/listen_pages/cli.py`, `mcp_server.py` | The command line and the MCP server |
 | `skills/listen-page/SKILL.md` | The skill for Claude Code and Codex. It points to the guide |

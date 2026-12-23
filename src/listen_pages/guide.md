@@ -83,3 +83,25 @@ The output folder holds two versions of the same page:
 A document can be private. Upload it anywhere only if the listener asked for that. When they did and you can publish Claude artifacts from
 files, publish `index.html` and the `audio-*.mp3` together; each file can be up to 32 MB, which is about 75 minutes of audio.
 When updating a page, remove its old `audio-*.mp3`.
+
+## A PDF, such as a research paper
+
+`listen-pages check paper.pdf` and `listen-pages make paper.pdf script.json` work like the commands above. The page shows the
+paper's own pages and lights up the words on them. Citations, authors, page headers and the reference list are left out. This
+needs the PDF extra: `listen-pages[pdf]`.
+
+The script is optional, and has another shape:
+
+```json
+{
+  "title": "...",
+  "briefing": ["as above"],
+  "read": {"equation3": "Equation 3. What it means, in words.", "table1": "What the table shows. || Then the main rows.", "math2": "the few words that fit into the sentence"},
+  "say": {"text in the paper": "what to say"}
+}
+```
+
+`check` lists the names that `read` can use, with the text of each one. Look at the page itself before you describe an equation
+or a table, because the extracted text loses fractions and columns. Without words, an equation is announced by its number, a
+long formula inside a sentence is "this expression", and a table is skipped after its caption. `check` also lists what was left
+out. Make sure that no real content is in that list.

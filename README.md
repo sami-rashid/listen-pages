@@ -1,6 +1,6 @@
 # Listen pages
 
-Turn a document, or a long AI reply, into a web page that reads itself aloud. The phrase being spoken lights up softly, like
+Turn a document, a research paper or a long AI reply into a web page that reads itself aloud. The phrase being spoken lights up softly, like
 song lyrics. Tap any phrase to play from there.
 
 It is made for people who find it easier to listen than to read through page after page.
@@ -124,6 +124,22 @@ listen-pages make report.md
 This reads the document as it is. Tables are read row by row with their column names, and code blocks are only mentioned. There is no
 briefing. You can write a script by hand too.
 
+## Research papers and other PDFs
+
+A PDF is read aloud **on its own pages**. The highlight moves over the original page, and the view follows it from column to column.
+
+- **It reads what a person would read:** two columns in the right order, abbreviations and short formulas as words. Citations, author
+  details, page headers and the reference list are left out, and `check` lists what was.
+- **Your assistant explains the rest.** In the script it says what each equation and table means. Without a script, equations are
+  announced by number and tables by their caption.
+- **Zoom as you like:** pinch, or Ctrl with the mouse wheel. The page button in the bar switches between the whole page and one column.
+
+This needs an extra part, which finds the columns, headings and equations. Install the tool like this instead, then use a `.pdf` file in the commands below:
+
+```bash
+uv tool install --python 3.12 "listen-pages[pdf] @ git+https://github.com/sami-rashid/listen-pages"
+```
+
 ## Commands
 
 | Command | What it does |
@@ -141,20 +157,21 @@ briefing. You can write a script by hand too.
 ## Sharing a page
 
 `make` writes two versions into the output folder. `report.html` is one file with the audio inside, to open or send. `index.html` and
-`audio-*.mp3` are for a website: upload both to the same folder. Either one contains your whole document, so share it with the
+`audio-*.mp3` are for a website: upload them to the same folder, for a PDF together with the `page-*.webp` pictures. Either one contains your whole document, so share it with the
 same care.
 
 ## Privacy
 
 The voice is made on your computer, and the finished page contacts nothing. Your AI assistant does read the document, under
-its own terms. The tool goes online only for the voice model and a small language model: it downloads
+its own terms. The tool goes online only for the voice model and a small language model, and for PDFs a layout model: it downloads
 them once, and asks Hugging Face at each run whether the voice is still current. Your text is never sent.
 
 ## Limits
 
 - **English only.** Kokoro gives word timings only for its English voices.
-- **Markdown only.** Ask your assistant to convert other formats first. Nested lists are shown flat, images appear as their description, and links as plain text.
-- **The script can be wrong.** An AI writes the briefing and the spoken wording. When the voice departs from the text, the page shows a "Spoken as" line so you can compare.
+- **Markdown and PDF only.** Ask your assistant to convert other formats first. Nested lists are shown flat, images appear as their description, and links as plain text.
+- **The script can be wrong.** An AI writes the briefing and the spoken wording. When the voice departs from the text, the page can show a "Spoken as" line, so that you can compare. The speech bubble in the bar turns it on and off.
+- **PDFs:** no scans, because they hold no text. You cannot select text on the page. Long formulas need your assistant's words. The MCP server takes only Markdown so far.
 - **Long documents** make large files: about 0.4 MB a minute, or 0.55 MB in the one-file version.
 
 ## If something goes wrong
@@ -176,5 +193,6 @@ Bug reports and improvements are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md)
 ## Licence and credits
 
 The code here is under the [MIT licence](LICENSE). It builds on [Kokoro](https://github.com/hexgrad/kokoro) and
-[Misaki](https://github.com/hexgrad/misaki) (Apache 2.0). Installing it also installs phonemizer and
+[Misaki](https://github.com/hexgrad/misaki) (Apache 2.0). The PDF part uses [Docling](https://github.com/docling-project/docling) (MIT) and
+[pypdfium2](https://github.com/pypdfium2-team/pypdfium2) (Apache 2.0 and BSD). Installing it also installs phonemizer and
 [eSpeak NG](https://github.com/espeak-ng/espeak-ng), which are GPL-3.0. That matters if you bundle everything into a product of your own.

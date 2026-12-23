@@ -608,7 +608,9 @@ def synthesize(blocks, lexicon, voice, device):
                 missed += 1; print("no timing:", repr(u["s"]))
             u["t"] = min(t[2] for t in hit) if hit else last
             last = max(t[3] for t in hit) if hit else last
-    for b in blocks:
+    for i, b in enumerate(blocks):
+        if i * 10 // len(blocks) > (i - 1) * 10 // len(blocks):
+            print(f"voice {100 * i // len(blocks)}%", flush=True)
         part = []
         for u in b["order"] + [dict(beat=True, end=True)]:
             if not u.get("beat"):
@@ -724,14 +726,14 @@ def check(blocks):
     def reordered(shown, spoken):
         rest = iter(quantities(spoken))
         return not all(n in rest for n in quantities(shown))    # each one, in the same order
-    reworded = {f"  {u['d']}  is spoken as  {u['s']}": 1 for b in blocks for u in b["order"] if u["changed"] and u.get("d") and reordered(u["d"], u["s"])}
+    reworded = {f"  {u['d']}  is spoken as  {u['s']}": 1 for b in blocks for u in b["order"] if u["changed"] and u.get("d") and re.search(r"\w", u["s"]) and reordered(u["d"], u["s"])}
     if reworded:
         lines += [f"Numbers that seem to change when spoken, so check each one: {len(reworded)}", *reworded]
     return "\n".join(lines)
 
 
-def make(blocks, title, out, name, lexicon=None, voice="af_heart", device="auto"):
-    """Write index.html + audio-*.mp3 (for hosting) and <name>.html (one file with the audio inside)."""
+def make(blocks, title, out, name, lexicon=None, voice="af_heart", device="auto", pages=None, source=None):
+    """Write index.html + audio-*.mp3 (for hosting) and <name>.html (one file with everything inside). pages: those of a PDF."""
     import soundfile as sf
     out = Path(out)
     need(not out.exists() or out.is_dir(), f"{out} is a file. Choose a folder for the page")
@@ -748,10 +750,18 @@ def make(blocks, title, out, name, lexicon=None, voice="af_heart", device="auto"
     audio = out / f"audio-{hashlib.sha256(wav.tobytes()).hexdigest()[:8]}.mp3"
     sf.write(audio, wav, RATE, format="MP3", bitrate_mode="CONSTANT", compression_level=.7)
     brief, doc, parts, changed, sections = render(blocks)
-    data = json.dumps(dict(phrases=parts, changed=changed, sections=sections, audio=audio.name,
+    data = json.dumps(dict(phrases=parts, changed=changed, sections=sections, audio=audio.name, source=source,
                            dur=round(len(wav) / RATE, 2))).replace("<", "\\u003c")
+    pictures = [f"page-{i:03}.webp" for i in range(1, len(pages or []) + 1)]
+    if pages:
+        from .pdf import layer
+        for file, p in zip(pictures, pages):
+            (out / file).write_bytes(p["image"])
     def page(sound):
-        fill = dict(TITLE=html.escape(title), BRIEF=brief, DOC=doc, DATA=data, AUDIO=sound)
+        shown = doc
+        if pages:
+            shown = layer(blocks, pages, (lambda i: "data:image/webp;base64," + base64.b64encode(pages[i]["image"]).decode()) if sound else pictures.__getitem__)
+        fill = dict(TITLE=html.escape(title), BRIEF=brief, DOC=shown, DATA=data, AUDIO=sound)
         return re.sub(r"\[\[(TITLE|BRIEF|DOC|DATA|AUDIO)\]\]", lambda m: fill[m[1]], (HERE / "page.html").read_text("utf-8"))
     index.write_text(page(""), "utf-8")
     single = out / f"{name}.html"
