@@ -7,10 +7,10 @@ document's own text. You write a **listening script**: a JSON file that says wha
 
 1. Read the whole document. Write the script as `<document>.listen.json`.
 2. Run the check (`listen-pages check DOCUMENT SCRIPT`, or the `check_script` tool). Read all of its output as if hearing it.
-   Done when every line sounds like speech, every number matches the document, and each word listed as awkward is either handled in
+   Done when every line sounds like speech, every number matches the document (the check lists the ones that seem to change), and each word listed as awkward is either handled in
    `say` or fine as it is.
 3. Make the page (`listen-pages make DOCUMENT SCRIPT`, or `make_page` and then `page_status`). It should report 0 words
-   without timing.
+   without timing and 0 numbers not spoken in full. Reword any number it names in `say`, and make the page again.
 4. Give the listener the page, its length, and the name of any table left unspoken. Ask which words sounded wrong.
 
 The document must be Markdown. Convert other formats first. To read out a chat reply, save it word for word as a `.md` file.
@@ -35,13 +35,14 @@ The document must be Markdown. Convert other formats first. To read out a chat r
 - **`title`** (required): the name of the page.
 - **`briefing`**: paragraphs shown and spoken before the document. `{shown=>spoken}` marks a difference.
 - **`say`**: `{"text in the document": "what to say"}`. The key is the exact Markdown text, on one line. The longest match wins.
-  Every key must occur in the document.
+  A key matches whole words and numbers only, so `5%` does not touch `15%`. Every key must occur in the document.
+  Name links, pictures and headings by the words you see: `the plan`, not `[the plan](plan.md)` or `## The plan`.
 - **`tables`**: one entry for each table, in order.
   - `intro` is spoken before the table.
   - `rows` is one template for every row, or a list with one template per row. `{0}`, `{1}` and so on are the cells, and each is
     used exactly once (empty ones can be left out). Leave `rows` out to speak only the intro.
 - **`code`**: one spoken description for each fenced code block, in order.
-- `||` is a short pause, in briefings, intros and rows.
+- `||`, with a space on each side, is a short pause, in briefings, intros, rows and code descriptions.
 
 Leave out any part the document does not need.
 
@@ -56,7 +57,8 @@ Leave out any part the document does not need.
 - **Tables:** first say what the table is, what its columns are, and the takeaway if the document states one. Open each row
   with its name. Put `||` between a column's name and long content, so that the listener isn't caught out. Keep the same column order in
   every row. For more than about 10 rows, or a table meant for looking things up, speak only the intro.
-- **Numbers:** decimals, percentages and plain integers are already read well. Ranges, units, signs and arrows often are not.
+- **Numbers:** decimals, percentages, minus signs, `>=`, `10⁻³`, `1e-5`, `$4.2k` and plain integers are already read well. Ranges with a hyphen (`5-10`),
+  fractions and units often are not. A list such as `115,118` is read as one number, so reword it.
 
 ## Pronunciation
 
@@ -66,6 +68,8 @@ which applies to every page, as [Kokoro phonemes](https://github.com/hexgrad/mis
 ```json
 {"SQL": "sˈikwᵊl"}
 ```
+
+Each entry is a single word, without spaces.
 
 For a word in one document only, use `say` with a respelling.
 

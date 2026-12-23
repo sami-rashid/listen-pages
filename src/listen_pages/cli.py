@@ -1,5 +1,5 @@
 """Command line for listen-pages."""
-import argparse, json, os, sys
+import argparse, json, os, re, sys
 from pathlib import Path
 
 from . import __version__, build
@@ -7,11 +7,29 @@ from . import __version__, build
 LEXICON = Path(os.environ.get("LISTEN_PAGES_LEXICON", Path.home() / ".config/listen-pages/lexicon.json"))
 
 
+def read_text(path):
+    raw = Path(path).read_bytes()
+    try:
+        return raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig")
+    except UnicodeDecodeError:
+        raise build.ScriptError(f"{path} is not UTF-8 text. Save it as UTF-8 and try again")
+
+
 def read_json(path):
     try:
-        return json.loads(Path(path).read_text("utf-8"))
+        return json.loads(read_text(path))
     except json.JSONDecodeError as e:
         raise build.ScriptError(f"{path} is not valid JSON: {e}")
+
+
+def read_lexicon(path):
+    if path == LEXICON and not path.exists():
+        return {}
+    words = read_json(path)
+    build.need(isinstance(words, dict) and all(k and isinstance(v, str) for k, v in words.items()), f'{path} must be {{"word": "phonemes"}}')
+    spaced = [k for k in words if re.search(r"\s", k)]
+    build.need(not spaced, f'{path} can hold single words only. Use "say" in the script for: {spaced}')
+    return words
 
 
 def main(argv=None):
@@ -30,7 +48,7 @@ def main(argv=None):
     m.add_argument("-o", "--out", help="output folder (default: <document>-listen beside the document)")
     m.add_argument("--voice", default="af_heart", help="an English Kokoro voice, such as af_heart, am_michael, bf_emma, bm_george")
     m.add_argument("--device", default="auto", help="auto, cpu, cuda, cuda:1 or mps")
-    m.add_argument("--lexicon", default=LEXICON, help=f"your own pronunciations (default: {LEXICON})")
+    m.add_argument("--lexicon", type=Path, default=LEXICON, help=f"your own pronunciations (default: {LEXICON})")
     sub.add_parser("mcp", help="run as an MCP server over stdio")
     a = p.parse_args(argv)
     try:
@@ -41,19 +59,19 @@ def main(argv=None):
             server.run()
         else:
             document = Path(a.document)
-            text, spec = document.read_text("utf-8"), read_json(a.script) if a.script else None
+            text, spec = read_text(document), read_json(a.script) if a.script else None
             blocks = build.prepare(text, spec)
             if a.command == "check":
                 print(build.check(blocks))
                 return 0
-            if a.voice[:1] not in "ab":
+            if a.voice[:1] not in ("a", "b"):
                 raise build.ScriptError("only English voices give word timings: use one that starts with a (American) or b (British)")
             title = (spec or build.default_script(build.clean(text)))["title"]
-            lexicon = read_json(a.lexicon) if Path(a.lexicon).exists() else {}
-            single = build.make(blocks, title, a.out or document.with_name(document.stem + "-listen"), document.stem,
-                                lexicon, a.voice, a.device)
+            lexicon = read_lexicon(a.lexicon)
+            single, audio = build.make(blocks, title, a.out or document.with_name(document.stem + "-listen"), document.stem,
+                                       lexicon, a.voice, a.device)
             print(f"Done. Open this file in a browser, or send it to your phone:\n  {single.resolve()}")
-            print(f"To host it, upload index.html and {next(single.parent.glob('audio-*.mp3')).name} from the same folder.")
+            print(f"To host it, upload index.html and {audio.name} from the same folder.")
     except (build.ScriptError, OSError) as e:
         print(f"listen-pages: {e}", file=sys.stderr)
         return 1

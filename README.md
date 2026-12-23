@@ -19,6 +19,7 @@ It is made for people who find it easier to listen than to read through page aft
   read each table so that it makes sense by ear.
 - **It starts with a briefing.** About two minutes on what matters, before the full text.
 - **The page shows your document's own text.** Only the speech is reworded. The tool checks this and stops if they differ.
+- **It watches the numbers.** After making the voice, it checks that every number was spoken, and lists any that your assistant seems to have changed.
 - **It highlights phrases, not single words,** with slow fades. That is calmer to follow.
 - **It is yours.** The voice runs on your computer, and the finished page is one file that works offline.
 
@@ -146,7 +147,8 @@ same care.
 ## Privacy
 
 The voice is made on your computer, and the finished page contacts nothing. Your AI assistant does read the document, under
-its own terms. The tool goes online only to download the voice model and a small language model.
+its own terms. The tool goes online only for the voice model and a small language model: it downloads
+them once, and asks Hugging Face at each run whether the voice is still current. Your text is never sent.
 
 ## Limits
 
