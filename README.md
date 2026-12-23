@@ -23,7 +23,8 @@ It is made for people who find it easier to listen than to read through page aft
 - **It is yours.** The voice runs on your computer, and the finished page is one file that works offline.
 
 On the page: tap a phrase or table cell to play from it, double-tap the left or right edge to move a sentence, choose a section, and
-set the speed from 0.8× to 2.5×. It remembers your place. On a keyboard, use space and the arrow keys.
+set the speed from 0.8× to 2.5×. It remembers your place. On a keyboard, space plays and
+pauses, and the left and right arrows move a sentence. Tab to the text to pick a phrase with the arrows, and press Enter to play from it.
 
 ## What you need
 

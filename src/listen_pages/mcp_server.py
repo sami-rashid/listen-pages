@@ -6,6 +6,7 @@ from mcp.server.fastmcp import FastMCP
 
 from . import build
 
+JOBS = {}                                    # slug -> the process making that page
 HOME = Path(os.environ.get("LISTEN_PAGES_HOME", Path.home() / "listen-pages"))
 server = FastMCP("listen-pages", instructions="Turns a Markdown document into a page that reads itself aloud. "
                  "Call listen_guide first, then check_script until it reads well, then make_page, then page_status.")
@@ -41,19 +42,30 @@ def make_page(name: str, document: str, script: dict) -> str:
     except build.ScriptError as e:
         return f"Fix the script: {e}"
     out, slug = folder(name)
+    if slug in JOBS and JOBS[slug].poll() is None:
+        return f"{slug!r} is still being made. Follow it with page_status."
     out.mkdir(parents=True, exist_ok=True)
     (out / f"{slug}.md").write_text(document, "utf-8")
     (out / "script.json").write_text(json.dumps(script, indent=2, ensure_ascii=False), "utf-8")
-    with open(out / "log.txt", "w") as log:
+    with open(out / "log.txt", "w", encoding="utf-8") as log:
         # A separate process: stdout here belongs to the MCP connection.
-        subprocess.Popen([sys.executable, "-u", "-m", "listen_pages.cli", "make", out / f"{slug}.md", out / "script.json", "-o", out],
-                         stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+        JOBS[slug] = subprocess.Popen([sys.executable, "-u", "-m", "listen_pages.cli", "make", out / f"{slug}.md", out / "script.json", "-o", out],
+                                      stdin=subprocess.DEVNULL, stdout=log, stderr=log, env={**os.environ, "PYTHONUTF8": "1"})
     return f"Started. Call page_status with name {slug!r}. The first run also downloads the voice model (about 330 MB)."
 
 
 @server.tool()
 def page_status(name: str) -> str:
     """Is the page ready? Gives its file path when it is."""
-    out, _ = folder(name)
-    log = (out / "log.txt").read_text("utf-8") if (out / "log.txt").exists() else "No page with that name was started."
-    return log[-1500:] if "Done." in log else f"Not finished. Log so far:\n{log[-1500:]}"
+    out, slug = folder(name)
+    if not (out / "log.txt").exists():
+        return "No page with that name was started."
+    code = JOBS[slug].poll() if slug in JOBS else None          # before the log, so that a finished page has its last line
+    log = (out / "log.txt").read_text("utf-8", errors="replace")[-1500:]
+    if re.search("^Done. Open this file", log, re.M):
+        return log
+    if code is not None:
+        return f"Failed. Nothing is running. The end of the log:\n{log}"
+    if slug not in JOBS:
+        return f"Not finished, and not started from this session, so it may have stopped. If the log does not change, call make_page again. Log so far:\n{log}"
+    return f"Not finished. Log so far:\n{log}"

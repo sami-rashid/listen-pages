@@ -15,6 +15,9 @@ def read_json(path):
 
 
 def main(argv=None):
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")            # Windows pipes default to a code page without phonemes or arrows
     p = argparse.ArgumentParser(prog="listen-pages", description="Turn a Markdown document into a page that reads itself aloud.")
     p.add_argument("--version", action="version", version=__version__)
     sub = p.add_subparsers(dest="command", required=True)

@@ -39,7 +39,7 @@ The document must be Markdown. Convert other formats first. To read out a chat r
 - **`tables`**: one entry for each table, in order.
   - `intro` is spoken before the table.
   - `rows` is one template for every row, or a list with one template per row. `{0}`, `{1}` and so on are the cells, and each is
-    used exactly once. Leave `rows` out to speak only the intro.
+    used exactly once (empty ones can be left out). Leave `rows` out to speak only the intro.
 - **`code`**: one spoken description for each fenced code block, in order.
 - `||` is a short pause, in briefings, intros and rows.
 

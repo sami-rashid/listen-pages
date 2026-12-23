@@ -11,6 +11,9 @@ RATE = 24000
 PAUSE = {"h1": .7, "h2": .7, "thead": .7, "tr": .7, "p": .4, "pre": .5, "li": .35}
 A, B, C = "\x01", "\x02", "\x03"          # A shown B spoken C
 BEAT = .3                                 # seconds of extra silence at ||
+STRONG, EM = "\x05", "\x06"                # stand in for ** and * once they are known to be formatting
+STOP = r"[.!?][\"')\]\u201d\u2019]*$"         # ends a sentence, also before a closing quote or bracket
+BREAK = STOP.replace("?]", "?:;]", 1)     # ends a phrase
 LINKERS = set("and or but so because if when while with without for from to in on at of by as than that which who against between into over under per is are was were".split())
 
 
@@ -25,8 +28,12 @@ def need(ok, message):
 
 def for_voice(s, lexicon):
     """What the voice model gets, and the same text without pronunciation marks."""
-    s = re.sub(r"(\d+)\.0(?!\d)", r"\1", s)
-    s = re.sub(r"(\d+)\.(\d+)", lambda m: f"{m[1]} point {' '.join(m[2])}", s)
+    def number(m):
+        whole, *rest = m[0].split(".")
+        if len(rest) > 1:                                   # a version or an address: 2.0.1
+            return " point ".join([whole, *rest])
+        return whole if rest == ["0"] else f"{whole} point {' '.join(rest[0])}"
+    s = re.sub(r"\d+(?:\.\d+)+", number, s)
     if not lexicon:
         return s, s
     words = "|".join(sorted(map(re.escape, lexicon), key=len, reverse=True))
@@ -43,21 +50,47 @@ def mark(text, say, used):
     return re.sub("|".join(map(re.escape, keys)), sub, text)
 
 
+def emphasis(text):
+    """Replace the asterisks that are formatting with STRONG and EM. The others belong to the text and stay."""
+    # Look only at what is shown: not at the words between B and C, and not inside code.
+    seen = [i for m in re.finditer(f"{B}.*?{C}|{A}|(.)", text, re.S) if m[1] for i in [m.start()]]
+    chars = "".join(text[i] for i in seen)
+    chars = re.sub(r"`[^`]*`", lambda m: m[0].replace("*", "x"), chars)
+    runs, swap, floor = [], {}, {}                          # floor: below it, no run can open for this kind of closer
+    for m in re.finditer(r"\*+", chars):
+        before, after = chars[m.start() - 1:m.start()], chars[m.end():m.end() + 1]
+        run = dict(at=[seen[i] for i in range(*m.span())], size=len(m[0]), opens=bool(after.strip()), closes=bool(before.strip()))
+        while run["closes"] and run["at"]:
+            fits = lambda o: o["opens"] and o["at"] and not (
+                (o["closes"] or run["opens"]) and (o["size"] + run["size"]) % 3 == 0 and (o["size"] % 3 or run["size"] % 3))
+            kind = run["size"] % 3, run["opens"]
+            k = next((k for k in range(len(runs) - 1, floor.get(kind, 0) - 1, -1) if fits(runs[k])), None)
+            if k is None:
+                floor[kind] = len(runs)
+                break
+            del runs[k + 1:]
+            opener, both = runs[k]["at"], min(2, len(runs[k]["at"]), len(run["at"]))
+            for ends in (opener[-both:], run["at"][:both]):
+                swap.update({i: "" for i in ends} | {ends[0]: STRONG if both == 2 else EM})
+            del opener[-both:], run["at"][:both]
+        if run["opens"]:
+            runs.append(run)
+    return "".join(swap.get(i, c) for i, c in enumerate(text))
+
+
 def units(text):
     """Inline Markdown -> words: d shown, s spoken, sp space before, cls styles."""
     out, on, sp = [], set(), False
-    for m in re.finditer(f"{A}(.*?){B}(.*?){C}|(\\*\\*|\\*|`)|(\\s+)|([^\\s*`{A}]+)", text):
-        if m[3] and m[3] != "`" and "c" in on:      # a literal * in code
-            out.append(dict(d=m[3], s=m[3], sp=sp, cls=sorted(on), changed=False)); sp = False
-        elif m[3]:
-            on ^= {{"**": "b", "*": "i", "`": "c"}[m[3]]}
+    for m in re.finditer(f"{A}(.*?){B}(.*?){C}|([{STRONG}{EM}`])|(\\s+)|([^\\s`{A}{STRONG}{EM}]+)", emphasis(text)):
+        if m[3]:
+            on ^= {{STRONG: "b", EM: "i", "`": "c"}[m[3]]}
         elif m[4]:
             sp = True
         else:
             changed = m[5] is None
             shown = m[1] if changed else m[5]
             cls = on | ({"c"} if "`" in shown else set())
-            d = re.sub(r"`([^`]*)`|\*|`", lambda m: m[1] or "", shown)     # keep a * inside code
+            d = re.sub(f"[{STRONG}{EM}`]", "", shown)
             out.append(dict(d=d, s=m[2] if changed else d, sp=sp,
                             cls=sorted(cls), changed=changed))
             sp = False
@@ -90,30 +123,67 @@ def gap(prev, u):
 TICK = {"x": ("\u2611", "Done:"), " ": ("\u2610", "To do:"), "~": ("\u25d0", "Waiting for a check:")}
 
 
+def scan(md):
+    """-> (kind, line) for each line, where kind is text, open, code or close. Quote marks are taken off code blocks."""
+    fence, quoted, comment, opening = "", 0, False, ""
+    lines = md.splitlines()
+    last_end = max((i for i, line in enumerate(lines) if "-->" in line), default=-1)
+    for i, line in enumerate(lines):
+        if fence and quoted and not line.lstrip().startswith(">"):
+            yield "close", fence                            # the quote ended, and the code with it
+            fence = ""
+        if fence:
+            bare = re.sub(rf"^(\s*> ?){{0,{quoted}}}", "", line)
+            closed = re.fullmatch(rf"\s*{re.escape(fence)}{re.escape(fence[0])}*\s*", bare)
+            yield ("close", fence) if closed else ("code", bare)
+            fence = "" if closed else fence
+            continue
+        prose = re.sub(r"`[^`]*`", "", line)
+        if comment or line.lstrip().startswith("<!--"):     # one that is never closed is just text
+            comment = "-->" not in prose.rpartition("<!--")[2] and i < last_end
+        elif m := re.match(r"((?:\s*>)*)\s*(`{3,}(?=[^`]*$)|~{3,})", line):
+            fence, quoted, opening = m[2], m[1].count(">"), line[m.end(1):].strip()
+            yield "open", opening
+            continue
+        yield "text", line
+    need(not fence or quoted, f"a code block is never closed. It opens with: {opening[:60]}")
+    if fence:
+        yield "close", fence
+
+
 def clean(md):
-    """Drop what is never shown: front matter, comments, link targets, divider lines."""
-    md = re.sub(r"\A---\n.*?\n---\n", "", md, flags=re.S)
-    md = re.sub(r"<!--.*?-->", "", md, flags=re.S)
-    md = re.sub(r"!?\[([^\]\n]+)\]\([^)\s]+\)", r"\1", md)
-    return re.sub(r"(?m)^\s*(-{3,}|\*{3,})\s*$", "", md)
+    """Drop what is never shown: front matter, comments, link targets, divider lines. Code stays as it is."""
+    md = re.sub(r"\A---\n[\w-]+:(?: .*)?\n(?:(?:[\w-]+:|[ \t]|- |#).*\n|\n)*---(?:\n|\Z)", "", md)
+    def prose(text):
+        code = r"(?P<code>`[^`\n]+`)"
+        text = re.sub(code + r"|<!--.*?-->", lambda m: m["code"] or "", text, flags=re.S)
+        text = re.sub(code + r"|!?\[(?P<label>(?:`[^`\n]*`|[^\[\]\n])+)\]\([^)\s]+\)", lambda m: m["code"] or m["label"], text)
+        return re.sub(r"(?m)^\s*(-{3,}|\*{3,})\s*$", "", text)
+    out, text = [], []
+    for kind, line in scan(md):
+        if kind == "text":
+            text.append(line)
+            continue
+        out += [prose("\n".join(text))] if text else []
+        text = []
+        out.append(line)
+    return "\n".join(out + [prose("\n".join(text))]) + "\n"
 
 
 def parse(md):
     """Headings, paragraphs, quotes, lists, checkboxes, tables and code blocks."""
     blocks, cur = [], None
-    for line in md.splitlines():
-        s = line.strip()
-        if cur == "pre":
-            if s.startswith("```"):
-                cur = None
-            else:
+    for state, line in scan(md):
+        if state != "text":
+            if state == "open":
+                blocks.append(["pre", ""])
+            elif state == "code":
                 blocks[-1][1] += line + "\n"
+            cur = None
             continue
-        s = re.sub(r"^(> ?)+", "", s)
+        s = re.sub(r"^(> ?)+", "", line.strip())
         if not s:
             cur = None
-        elif s.startswith("```"):
-            blocks.append(["pre", ""]); cur = "pre"
         elif m := re.match(r"(#+) (.*)", s):
             blocks.append(["h1" if len(m[1]) == 1 else "h2", m[2]]); cur = None
         elif s.startswith("|"):
@@ -128,6 +198,12 @@ def parse(md):
             blocks[-1][1] += " " + s
         else:
             blocks.append(["p", s]); cur = "text"
+    blocks = [b for b in blocks if b != ["table", []]]      # lines with only bars and dashes
+    for kind, rows in blocks:
+        if kind == "table":                                 # rows may leave out cells at the end
+            width = max(map(len, rows), default=0)
+            for row in rows:
+                row += [""] * (width - len(row))
     return blocks
 
 
@@ -137,10 +213,11 @@ def default_script(source):
     tables = []
     for kind, rows in blocks:
         if kind == "table":
-            head = [re.sub(r"[*`]", "", h).strip() for h in rows[0]]
+            head = [re.sub(r"[*`{}]", "", h).strip() for h in rows[0]]
             tables.append({"intro": f"Next is a table. The columns are: {', '.join(filter(None, head))}.",
-                           "rows": "{0}. || " + " || ".join(f"{h}: {{{i}}}." for i, h in enumerate(head) if i)})
-    title = next((re.sub(r"[*`]", "", b) for k, b in blocks if k in ("h1", "h2")), "Listen page")
+                           "rows": [" || ".join((f"{h}: " if i and h else "") + f"{{{i}}}." for i, h in enumerate(head) if row[i])
+                                    for row in rows[1:]]})
+    title = next((t for k, b in blocks if k in ("h1", "h2") and (t := re.sub(r"[*`]", "", b).strip())), "Listen page")
     return {"title": title, "tables": tables, "code": ["A code block, shown on the page." for k, _ in blocks if k == "pre"]}
 
 
@@ -173,8 +250,10 @@ def script(source, spec):
             for cells, tpl in zip(rows, templates):
                 order = []
                 numbers = [int(n) for n in re.findall(r"\{(\d+)\}", tpl)]
-                need(sorted(numbers) == list(range(len(cells))),
-                     f"a row has {len(cells)} cells, so its template must use {{0}} to {{{len(cells) - 1}}} once each: {tpl[:80]}")
+                filled = {i for i, c in enumerate(cells) if c}
+                need(len(numbers) == len(set(numbers)) and filled <= set(numbers) <= set(range(len(cells))),
+                     f"a row has {len(cells)} cells, so its template must use {{0}} to {{{len(cells) - 1}}} once each "
+                     f"(empty cells can be left out): {tpl[:80]}")
                 for part in re.split(r"(\{\d+\})", tpl):
                     order += cells[int(part[1:-1])] if part[:1] == "{" else said(part)
                 order = tidy(order)
@@ -213,7 +292,7 @@ def phrases(blocks):
                 here = next((cell[id(v)] for v in cur if id(v) in cell), None)
                 other = id(u) in cell and here is not None and cell[id(u)] != here
                 closing = len(u["s"].split()) == 1 and u["s"][-1:] in ".,;" and not other
-                new = not cur or other or re.search(r"[.!?:;][\"')]*$", cur[-1]["s"])
+                new = not cur or other or re.search(BREAK, cur[-1]["s"])
                 if not new and not closing and size(cur) >= 3 and not (id(u) in cell and here is None):
                     new = size(cur) + len(u["s"].split()) > 7 or cur[-1]["s"][-1:] == "," \
                         or u["s"].lower() in LINKERS or u["s"][:1] == "("
@@ -228,7 +307,7 @@ def phrases(blocks):
             for ph in run:
                 prev = merged[-1] if merged else None
                 same = prev and len({cell[id(v)] for v in prev + ph if id(v) in cell}) < 2
-                if same and size(ph) == 1 and size(prev) <= 8 and prev[-1]["s"][-1:] not in ".!?:;":
+                if same and size(ph) == 1 and size(prev) <= 8 and not re.search(BREAK, prev[-1]["s"]):
                     prev += ph
                 else:
                     merged.append(ph)
@@ -321,7 +400,7 @@ def render(blocks):
                 out.append([round(u["t"], 2), len(changed) - 1, "", cell])
             out[-1][2] += (gap(prev, u) if out[-1][2] else "") + u["s"]; prev = u
             changed[-1] |= u["changed"]
-            fresh = bool(re.search(r"[.!?][\"')]*$", u["s"]))
+            fresh = bool(re.search(STOP, u["s"]))
     def words(cell):
         text, open_p = "", None
         for u in cell:
@@ -354,7 +433,7 @@ def render(blocks):
                 continue
             tag = "p" if kind in ("p", "li") else "h2"
             doc += f'<{tag} class="{kind}">{words(cells[0])}</{tag}>'
-            if tag == "h2":
+            if tag == "h2" and b["order"]:
                 sections.append(["Full document" if kind == "h1" else title(cells[0]), out[b["order"][0]["p"]][0]])
     return brief, doc + ("</tbody></table></div>" if table else ""), out, [int(c) for c in changed], [*([["Briefing", 0]] if brief else []), *sections] or [["Document", 0]]
 
@@ -365,9 +444,10 @@ def prepare(document, spec):
     blocks = script(src, default_script(src) if spec is None else spec)
     ticks = "".join(t for t, _ in TICK.values())
     plain = lambda s: re.sub(rf"[\s*`#|>\\{ticks}]+", "", s)
-    bare = re.sub(r"(?m)^\s*\|[-| :]+\|\s*$|^[\s>]*[-*+] (\[[ x~]\] )?|^\s*```.*$", "", src)
-    shown = "".join(u["d"] for b in blocks if not b.get("brief") for c in b["cells"] for u in c)
-    shown, bare = plain(re.sub(r"(?m)^\s*[-*+] ", "", shown)), plain(bare)
+    marks = r"^[\s>]*\|[\s|:-]*$|^[\s>]*[-*+] (\[[ x~]\] )?"
+    bare = plain("".join(re.sub(marks, "", line.rstrip()) if kind == "text" else line
+                         for kind, line in scan(src) if kind in ("text", "code")))
+    shown = plain("".join(u["d"] for b in blocks if not b.get("brief") for c in b["cells"] for u in c))
     if shown != bare:
         at = next((i for i, (x, y) in enumerate(zip(shown, bare)) if x != y), min(len(shown), len(bare)))
         raise ScriptError(f"the page would not show the document's own text, near: {bare[max(0, at - 40):at + 40]}")
@@ -395,12 +475,18 @@ def check(blocks):
 def make(blocks, title, out, name, lexicon=None, voice="af_heart", device="auto"):
     """Write index.html + audio-*.mp3 (for hosting) and <name>.html (one file with the audio inside)."""
     import soundfile as sf
+    out = Path(out)
+    ours = '<script type="text/plain" id="mp3">'                # in every page this tool has made
+    for page in {out / "index.html", out / f"{name}.html"}:
+        need(not page.exists() or ours in page.read_text("utf-8", errors="replace"),
+             f"{page} was not made by listen-pages, so it is left alone. Choose another output folder")
     phrases(blocks)
     wav = synthesize(blocks, {**json.loads((HERE / "lexicon.json").read_text("utf-8")), **(lexicon or {})}, voice, device)
-    out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
-    for old in out.glob("audio-*.mp3"):
-        old.unlink()
+    if (out / "index.html").exists():                           # remove the audio of the page being replaced
+        old = re.search(r'"audio": "(audio-[0-9a-f]{8}\.mp3)"', (out / "index.html").read_text("utf-8"))
+        if old:
+            (out / old[1]).unlink(missing_ok=True)
     # Constant bitrate: with a variable one, browsers seek to the wrong place, seconds off.
     audio = out / f"audio-{hashlib.sha256(wav.tobytes()).hexdigest()[:8]}.mp3"
     sf.write(audio, wav, RATE, format="MP3", bitrate_mode="CONSTANT", compression_level=.7)

@@ -16,8 +16,8 @@ h1,h2{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-weig
 h1{font-size:18px;margin:0 0 22px;color:#bfe9d3}
 #brief p{font:500 clamp(22px,4.6vw,30px)/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;margin:0 0 .8em}
 #brief p:last-child{margin:0}
-#doc{padding-top:20px}
-h2{font-size:27px;margin:1.7em 0 .5em}h2.h1{font-size:32px;margin-top:.7em}
+#doc{padding-top:20px;text-wrap:pretty}#brief{text-wrap:pretty}
+h2{font-size:27px;margin:1.7em 0 .5em;text-wrap:balance}h2.h1{font-size:32px;margin-top:.7em}
 .li{padding-left:18px;border-left:2px solid var(--rule)}
 .scroll{overflow-x:auto;margin:1.2em 0}
 table{border-collapse:collapse;width:100%;font-size:15px;line-height:1.5}
@@ -31,7 +31,7 @@ pre.n{border-color:var(--word)}
 td.n,tr.n{box-shadow:inset 0 -2px var(--word)}
 .on header .w{opacity:.5}.on header .w.k{opacity:.8}.on header .w.n{opacity:1}
 footer{position:fixed;inset:auto 0 0;background:var(--bar);border-top:1px solid var(--rule);padding:10px 0 max(12px,env(safe-area-inset-bottom))}
-#say{font-size:14px;line-height:1.4;color:var(--soft);margin:0 0 6px;height:4.2em;overflow:hidden}
+#say{font-size:14px;line-height:1.4;color:var(--soft);margin:0 0 6px;height:2.8em;overflow:hidden}
 #say span{transition:color .35s}#say .n{color:var(--ink);font-weight:600}
 .row{display:flex;align-items:center;gap:8px}
 button,select{font:600 15px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:none;border:1px solid var(--rule);border-radius:22px;height:44px;min-width:44px;padding:0 12px;cursor:pointer}
@@ -41,8 +41,8 @@ svg{width:22px;height:22px;fill:currentColor;display:block;margin:auto}
 #seek{flex:1;width:0;accent-color:var(--word);height:24px;margin:0;display:block}
 #clock{font-size:13px;color:var(--soft);font-variant-numeric:tabular-nums;white-space:nowrap}
 #back{position:absolute;right:20px;top:-56px;background:var(--ink);color:var(--bg);border:0}
-:focus-visible{outline:3px solid var(--word);outline-offset:2px}[hidden]{display:none!important}
-@media(max-width:600px){.c4 thead{display:none}.c4 tr{display:block;padding:12px 0;border-bottom:1px solid var(--rule)}.c4 td{display:block;border:0;padding:4px 0}.c4 td::before{content:attr(data-l);display:block;color:var(--soft);font-size:13px;font-weight:600}.c6{min-width:560px}}
+:focus-visible{outline:3px solid var(--word);outline-offset:2px}header :focus-visible{outline-color:#fff}[hidden]{display:none!important}
+@media(max-width:600px){.row{gap:6px}#prev,#next{width:44px;padding:0}#play{width:52px}select{appearance:none;font-size:14px;padding:0 10px}#sec{padding-right:26px;background:linear-gradient(45deg,transparent 50%,var(--soft) 50%) calc(100% - 15px) 55%/5px 5px no-repeat,linear-gradient(-45deg,transparent 50%,var(--soft) 50%) calc(100% - 10px) 55%/5px 5px no-repeat,var(--bar)}#rate{width:56px;padding:0;text-align:center;text-align-last:center}.c4 thead{display:none}.c4 tr{display:block;padding:12px 0;border-bottom:1px solid var(--rule)}.c4 td{display:block;border:0;padding:4px 0}.c4 td::before{content:attr(data-l);display:block;color:var(--soft);font-size:13px;font-weight:600}.c6{min-width:560px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -51,7 +51,7 @@ svg{width:22px;height:22px;fill:currentColor;display:block;margin:auto}
 <main class="in" id="doc">[[DOC]]</main>
 <footer><div class="in" style="position:relative">
 <button id="back" hidden>Back to reading</button>
-<p id="say"></p>
+<p id="say">Tap any phrase to start from there. Double-tap the left or right edge to skip a sentence.</p>
 <div class="row"><input id="seek" type="range" min="0" max="1" step="0.1" value="0" aria-label="Position"><span id="clock">Loading</span></div>
 <div class="row">
 <button id="prev" aria-label="Previous sentence"><svg viewBox="0 0 24 24"><path d="M5 5h2.5v14H5zM20 5v14L9 12z"/></svg></button>
@@ -73,13 +73,14 @@ document.querySelectorAll('.w').forEach(e => el[e.dataset.p] = e);
 document.querySelectorAll('[data-c]').forEach(e => cell[e.dataset.c] = e);
 const starts = []; sentOf.forEach((s, i) => starts[s] ??= T[i]);
 if (!$('brief').childElementCount) $('top').hidden = true;
+const anyChanged = D.changed.some(Boolean);
 const store = { get: k => { try { return localStorage.getItem(k) } catch { return null } }, set: (k, v) => { try { localStorage.setItem(k, v) } catch {} } };
 const key = 'listen:' + D.audio;
 const mmss = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
 // Last index whose start is at or before t.
 const at = (list, t) => { let lo = 0, hi = list.length; while (lo < hi) { const m = (lo + hi) >> 1; if (list[m] <= t + .02) lo = m + 1; else hi = m; } return Math.max(0, lo - 1); };
 
-let n = -1, k = -1, follow = true;
+let n = -1, k = -1, follow = true, played = false;
 const inSent = j => P.map((_, i) => i).filter(i => sentOf[i] === j);
 function show(i) {
   const e = el[i] || cell[P[i][3]];
@@ -90,7 +91,7 @@ function paint() {
   if (j !== k) {
     if (k >= 0) inSent(k).forEach(p => el[p]?.classList.remove('k'));
     inSent(j).forEach(p => el[p]?.classList.add('k'));
-    $('say').replaceChildren(...(D.changed[j] ? ['Spoken as:', ...inSent(j).map(p => {
+    if (played) $('say').replaceChildren(...(D.changed[j] ? ['Spoken as:', ...inSent(j).map(p => {
       const s = document.createElement('span'); s.dataset.s = p; s.textContent = (/^[.,;:]/.test(P[p][2]) ? '' : ' ') + P[p][2]; return s; })] : []));
     $('sec').value = at(D.sections.map(s => s[1]), t);
     if (follow) show(i);
@@ -99,11 +100,21 @@ function paint() {
   if (i !== n) {
     document.querySelectorAll('.n').forEach(e => e.classList.remove('n'));
     el[i]?.classList.add('n'); cell[P[i][3]]?.classList.add('n');
+    if (!document.activeElement.matches('.w')) tabStop(el[i]);
     const s = $('say').querySelector(`[data-s="${i}"]`);
     if (s) { s.classList.add('n'); $('say').scrollTop = s.offsetTop - $('say').offsetTop - 20; }
     n = i;
   }
-  $('seek').value = t; $('clock').textContent = mmss(t) + ' / ' + mmss(D.dur);
+  $('seek').value = t;
+  const clock = mmss(t) + ' / ' + mmss(D.dur);
+  if ($('clock').textContent !== clock) { $('clock').textContent = clock; $('seek').setAttribute('aria-valuetext', mmss(t) + ' of ' + mmss(D.dur)); }
+}
+// One phrase at a time can be reached with Tab. From there, the left and right arrows move, and Enter plays.
+let stop;
+function tabStop(e) {
+  if (!e) return;
+  if (stop) { stop.removeAttribute('tabindex'); stop.removeAttribute('role'); }
+  stop = e; e.tabIndex = 0; e.setAttribute('role', 'button');
 }
 function loop() { paint(); if (!a.paused) requestAnimationFrame(loop); }
 const setFollow = v => { follow = v; $('back').hidden = v; };
@@ -126,13 +137,14 @@ $('sec').onchange = e => { seek(D.sections[e.target.value][1]); play(); };
 $('seek').oninput = e => seek(+e.target.value);
 $('play').onclick = toggle; $('prev').onclick = () => step(-1); $('next').onclick = () => step(1);
 $('back').onclick = () => { setFollow(true); show(n); };
-a.onplay = () => { document.body.classList.add('on'); $('icon').setAttribute('d', 'M6 4h4v16H6zM14 4h4v16h-4z'); $('play').ariaLabel = 'Pause'; loop(); };
+a.onplay = () => { if (!played) { played = true; k = -1; $('say').hidden = !anyChanged; $('say').replaceChildren(); } document.body.classList.add('on'); $('icon').setAttribute('d', 'M6 4h4v16H6zM14 4h4v16h-4z'); $('play').ariaLabel = 'Pause'; loop(); };
 a.onpause = () => { document.body.classList.remove('on'); $('icon').setAttribute('d', 'M7 4v16l13-8z'); $('play').ariaLabel = 'Play'; store.set(key, a.currentTime); };
 
 // Tap a phrase: play from it. Double-tap near a side: previous or next sentence.
 let last = { at: 0, x: 0, from: 0 };
 document.addEventListener('click', e => {
   if (e.target.closest('footer')) return;
+  if (document.activeElement.matches('.w')) document.activeElement.blur();   // a click is not keyboard use
   const now = Date.now(), side = e.clientX < innerWidth * .22 ? -1 : e.clientX > innerWidth * .78 ? 1 : 0;
   if (side && now - last.at < 350 && Math.abs(e.clientX - last.x) < 40) { getSelection().removeAllRanges(); step(side, last.from); last.at = 0; return play(); }
   if (!getSelection().isCollapsed) return;
@@ -141,8 +153,23 @@ document.addEventListener('click', e => {
   if (w) { seek(T[w.dataset.p]); play(); }
 });
 for (const ev of ['wheel', 'touchmove']) addEventListener(ev, e => { if (!a.paused && !e.target.closest?.('footer')) setFollow(false); }, { passive: true });
+// The scrollbar and the scrolling keys count as scrolling too.
+addEventListener('mousedown', e => { if (!a.paused && e.target === document.documentElement && e.clientX >= e.target.clientWidth) setFollow(false); });
 addEventListener('keydown', e => {
-  if (e.target.closest('select,input,button') || e.ctrlKey || e.metaKey || e.altKey) return;
+  const on = e.target;
+  if (e.ctrlKey || e.metaKey || e.altKey || on.matches('select')) return;
+  const side = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+  if (on.id === 'seek') { if (side) { e.preventDefault(); seek(Math.min(D.dur, a.currentTime + side * 5)); } return; }
+  if (!a.paused && ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(e.key)) setFollow(false);
+  if (on.matches('.w')) {
+    if (side) {
+      let i = +on.dataset.p + side; while (i >= 0 && i < P.length && !el[i]) i += side;
+      e.preventDefault(); if (el[i]) { if (!a.paused) setFollow(false); tabStop(el[i]); el[i].focus(); }
+      return;
+    }
+    if (e.key === 'Enter') { seek(T[on.dataset.p]); play(); return; }
+  }
+  if (on.matches('button') && !side) return;
   const f = { ' ': toggle, ArrowLeft: () => step(-1), ArrowRight: () => step(1) }[e.key];
   if (f) { e.preventDefault(); f(); }
 });
@@ -154,7 +181,7 @@ if ('mediaSession' in navigator) {
 // The audio is inside the page, or in a file beside it. It is loaded whole, so that seeking works on any host.
 const inside = $('mp3').textContent;
 (inside ? Promise.resolve(new Blob([Uint8Array.from(atob(inside), c => c.charCodeAt(0))])) : fetch(D.audio).then(r => { if (!r.ok) throw r.status; return r.blob(); })).then(b => {
-  a.onloadedmetadata = () => { setRate(); a.currentTime = Math.min(+store.get(key) || 0, D.dur - 1); paint(); };
+  a.onloadedmetadata = () => { setRate(); const at = +store.get(key) || 0; a.currentTime = at > D.dur - 1.5 ? 0 : at; paint(); };
   a.src = URL.createObjectURL(new Blob([b], { type: 'audio/mpeg' }));
 }).catch(() => { $('clock').textContent = 'Audio failed to load'; });
 }
