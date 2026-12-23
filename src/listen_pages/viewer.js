@@ -14,7 +14,7 @@ function viewer({ D, paper, store, seek, play, setFollow }) {
   const sections = [...paper.querySelectorAll('section')], leaf = sections.map(s => s.firstElementChild), pages = D.pages;
   const smooth = () => matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth';
   const claude = window.claude?.use ? n => window.claude.use(n).catch(() => null) : null;      // on claude.ai: sync and downloads
-  const inside = e => e.target.closest?.('.ui');
+  const inside = e => e.composedPath().some(x => x.classList?.contains('ui'));      // also when the click has just replaced its own button
 
   // --- Layers: marks and search hits under the letters, links on top.
   const layer = name => leaf.map((l, i) => { const s = svg('svg', { class: name, viewBox: `0 0 ${pages[i].w} ${pages[i].h}`, preserveAspectRatio: 'none' }); l.append(s); return s; });
@@ -57,6 +57,37 @@ function viewer({ D, paper, store, seek, play, setFollow }) {
   const near = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { near.unobserve(e.target); letters(sections.indexOf(e.target)); } }), { rootMargin: '1200px' });
   sections.forEach(s => near.observe(s));
 
+  // --- Selecting with the mouse. The browser alone jumps over whole columns when the pointer is in a margin, so the nearest line is used.
+  // Double and triple clicks, touch and the keyboard stay with the browser.
+  let turn = +store.get('listen:turn:' + D.source) || 0, drag = null;
+  function caret(x, y) {
+    const i = sections.reduce((best, s, k) => { const r = s.getBoundingClientRect(), d = Math.max(r.top - y, 0, y - r.bottom); return d < best[0] ? [d, k] : best; }, [Infinity, 0])[1];
+    const r = leaf[i].getBoundingClientRect(), { w, h, text } = pages[i], fx = (x - r.left) / r.width, fy = (y - r.top) / r.height;
+    const [px, py] = { 0: [fx * w, fy * h], 90: [fy * w, (1 - fx) * h], 180: [(1 - fx) * w, (1 - fy) * h], 270: [(1 - fy) * w, fx * h] }[turn];
+    let best = [Infinity];
+    text.forEach(([top, high, , xs], n) => { const d = 3 * Math.max(top - py, 0, py - top - high) + Math.max(xs[0] - px, 0, px - xs.at(-1)); if (d < best[0]) best = [d, n]; });
+    const row = best.length > 1 && leaf[i].querySelector(`.l[data-n="${best[1]}"]`); if (!row) return null;
+    const xs = text[best[1]][3]; let k = 0; while (k < row.children.length - 1 && px >= xs[2 * k + 2]) k++;
+    const t = row.children[k].firstChild, part = Math.max(0, Math.min(1, (px - xs[2 * k]) / Math.max(.1, xs[2 * k + 1] - xs[2 * k])));
+    return [t, Math.round(part * t.data.trimEnd().length)];
+  }
+  const extend = () => { const to = caret(drag.x, drag.y); if (to && drag.from) getSelection().setBaseAndExtent(...drag.from, ...to); };
+  paper.addEventListener('mousedown', e => {
+    if (e.button || e.detail > 1 || !e.target.closest('section') || e.target.closest('a')) return;
+    e.preventDefault(); document.activeElement?.blur();
+    const s = getSelection(), kept = e.shiftKey && s.anchorNode && paper.contains(s.anchorNode);
+    drag = { from: kept ? [s.anchorNode, s.anchorOffset] : caret(e.clientX, e.clientY), x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, on: false };
+    if (kept) extend(); else s.removeAllRanges();
+    const edge = () => {                                       // near the top or bottom, the page goes along
+      if (!drag) return;
+      const d = drag.y < 30 ? drag.y - 30 : Math.max(0, drag.y - footTop() + 30);
+      if (drag.on && d) { scrollBy({ top: d / 3, behavior: 'instant' }); extend(); }
+      requestAnimationFrame(edge);
+    }; edge();
+  });
+  addEventListener('mousemove', e => { if (!drag) return; if (!(e.buttons & 1)) { drag = null; return; } drag.x = e.clientX; drag.y = e.clientY; if (drag.on ||= Math.hypot(drag.x - drag.x0, drag.y - drag.y0) > 4) extend(); });
+  addEventListener('mouseup', () => { drag = null; });
+
   // --- What is selected: [{ page, line, words: [first, last], text }...], always whole words for the box, and the exact letters for the text.
   const joined = parts => parts.reduce((a, b) => !a ? b : a.endsWith('\u00ad') ? a.slice(0, -1) + b : /\p{L}-$/u.test(a) && /^\p{L}/u.test(b) ? a + b : a + ' ' + b, '').replace(/\u00ad/g, '');
   function picked() {
@@ -84,18 +115,22 @@ function viewer({ D, paper, store, seek, play, setFollow }) {
 
   // --- Highlights and notes. Kept in this browser, and on claude.ai also with the page, so that they follow you to another device.
   const key = 'listen:marks:' + D.source, marks = new Map();
-  try { for (const m of JSON.parse(store.get(key) || '[]')) if (sound(m)) marks.set(m.id, m); } catch {}
+  const absorb = list => { for (const m of list) if (sound(m) && !(marks.get(m.id)?.at >= m.at)) marks.set(m.id, { ...m }); };      // the newest wins
+  const stored = () => { try { absorb(JSON.parse(store.get(key) || '[]')); } catch {} };
+  stored(); addEventListener('storage', e => { if (e.key === key) { stored(); drawMarks(); } });      // another tab of the same paper
   function sound(m) {                                          // what comes out of storage is not trusted to be whole
-    return m && typeof m.id === 'string' && (m.gone || pages[m.page] && m.color in COLORS && typeof m.note === 'string' && typeof m.text === 'string' &&
+    return m && typeof m.id === 'string' && Number.isFinite(m.at) && (m.gone || Number.isInteger(m.page) && pages[m.page] && Object.hasOwn(COLORS, m.color) && Number.isFinite(m.order) && typeof m.note === 'string' && typeof m.text === 'string' &&
       Array.isArray(m.boxes) && m.boxes.length && m.boxes.every(b => Array.isArray(b) && b.length === 4 && b.every(Number.isFinite)));
   }
   const live = () => [...marks.values()].filter(m => !m.gone).sort((a, b) => a.page - b.page || a.order - b.order);
-  let remote = null;
+  let remote = null, unkept = false, warned = false;
+  const LOST = 'Your highlights are not being stored. Save the PDF before you close the page.';
   const keep = () => { try { localStorage.setItem(key, JSON.stringify([...marks.values()])); return true; } catch { return false; } };
   function put(...changed) {
+    stored();                                                  // so that a highlight from another tab is not lost
     for (const m of changed) { m.at = Math.max(Date.now(), (marks.get(m.id)?.at || 0) + 1); marks.set(m.id, m); }
     const kept = keep(); drawMarks(); if (remote) changed.forEach(send);
-    if (!kept && !remote) toast('This browser cannot store highlights. Save the PDF before you close the page.');
+    if (!kept) { unkept = true; if (!remote) toast(LOST, null, null, 10000); }
   }
   const drop = m => { put({ ...m, gone: true }); toast('Highlight removed', 'Undo', () => put({ ...m })); };
   function drawMarks() {
@@ -116,16 +151,15 @@ function viewer({ D, paper, store, seek, play, setFollow }) {
   const markAt = (i, x, y) => live().findLast(m => m.page === i && m.boxes.some(([l, t, r, b]) => x >= l - 1 && x <= r + 1 && y >= t - 1 && y <= b + 1));
   // Newest wins, on both sides. A removed highlight stays as a small "gone" record, so that another device removes it too.
   let sending = Promise.resolve();
-  const send = m => sending = sending.then(() => remote.doc(m.id).set(m.gone ? { id: m.id, gone: true, at: m.at } : { ...m })).catch(() => {});
+  const send = m => sending = sending.then(() => remote.doc(m.id).set(m.gone ? { id: m.id, gone: true, at: m.at } : { ...m })).catch(() => { if (!warned) toast(unkept ? LOST : 'Highlights are not syncing now. They are kept in this browser.', null, null, 10000); warned = true; });
   (async () => {
     const [db, user] = claude ? await Promise.all([claude('db'), claude('user')]) : [];
     const me = db && user && await user.id().catch(() => null);
     if (!me) return;
-    const list = db.collection(`data/users/${me}/lists/marks`);
+    const list = db.collection(`data/users/${me}/lists/marks-${D.source}`);
     list.onSnapshot(snap => {
       const theirs = new Map(snap.docs.map(d => [d.id, d.data()]));
-      for (const [id, m] of theirs) if (sound(m) && !(marks.get(id)?.at >= m.at)) marks.set(id, { ...m });
-      keep(); drawMarks();
+      absorb(theirs.values()); keep(); drawMarks();
       if (snap.metadata?.fromCache) return;
       const first = !remote; remote = list;
       if (first) for (const m of marks.values()) if (!(theirs.get(m.id)?.at >= m.at)) send(m);
@@ -144,7 +178,7 @@ function viewer({ D, paper, store, seek, play, setFollow }) {
     pick.style.top = Math.max(8, Math.min(bottom - pick.offsetHeight - 8, under + pick.offsetHeight < bottom ? under : r.top - pick.offsetHeight - 12)) + 'px';
   };
   const footTop = () => document.querySelector('footer').getBoundingClientRect().top;
-  const closePick = () => { saveNote(); pick.hidden = true; where = current = null; };
+  const closePick = () => { saveNote(); saveNote = () => {}; pick.hidden = true; where = current = null; };
   let saveNote = () => {};
   const tool = (label, d, onclick) => make('button', { title: label, ariaLabel: label, onclick }, icon(d));
   const swatches = (on, use) => Object.keys(COLORS).map(c => { const b = make('button', { className: 'dye', title: c, ariaLabel: 'Highlight ' + c, onclick: () => use(c) }); b.style.setProperty('--c', COLORS[c]); b.setAttribute('aria-pressed', c === on); return b; });
@@ -164,7 +198,7 @@ function viewer({ D, paper, store, seek, play, setFollow }) {
     saveNote(); current = m.id;
     where = () => marks.get(m.id)?.gone ? null : onScreen(m.page, m.boxes.at(-1));
     const area = make('textarea', { value: m.note, placeholder: 'Write a note', ariaLabel: 'Note', rows: 3, maxLength: 5000 });
-    saveNote = () => { const now = marks.get(m.id); if (now && !now.gone && area.value.trim() !== now.note) put({ ...now, note: area.value.trim() }); };
+    let opened = m.note; saveNote = () => { const now = marks.get(m.id), text = area.value.trim(); if (now && !now.gone && text !== opened) { opened = text; put({ ...now, note: text }); } };
     area.onkeydown = e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); closePick(); } };
     area.hidden = !write && !m.note;
     pick.replaceChildren(make('div', { className: 'bar' }, ...swatches(m.color, c => { saveNote(); put({ ...marks.get(m.id), color: c }); openMark(marks.get(m.id), !area.hidden); }),
@@ -193,20 +227,20 @@ function viewer({ D, paper, store, seek, play, setFollow }) {
   // The player asks this first. True: the click was for the viewer, so nothing is played.
   function click(e) {
     if (inside(e) || e.target.closest('a')) return true;
+    const g = picked().length ? null : document.elementsFromPoint(e.clientX, e.clientY).map(x => x.closest('.marks g')).find(Boolean), m = g && marks.get(g.dataset.id);
+    if (m) { was = false; openMark(m); return true; }
     if (was) { was = false; if (!picked().length && !current) closePick(); return true; }
-    const s = e.target.closest('section'); if (!s) return false;
-    const g = document.elementsFromPoint(e.clientX, e.clientY).map(x => x.closest('.marks g')).find(Boolean);
-    const m = g && marks.get(g.dataset.id); if (!m) return false;
-    openMark(m); return true;
+    return false;
   }
 
   // --- Search. Words split over two lines are found too.
-  const plain = s => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+  // Quotes and hyphens match whichever way they are typed.
+  const plain = s => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[\u2018\u2019\u201b\u2032]/g, "'").replace(/[\u201c-\u201f\u2033]/g, '"').replace(/[-\u2010-\u2015\u2212]/g, ' ').replace(/^ +/, '');
   let index = null, hits = [], at = -1;
   const indexed = () => index ??= pages.map(({ text }) => {
     let all = ''; const from = [];
     text.forEach(([, , line], n) => line.split(' ').forEach((word, k, ws) => {
-      const t = plain(word), end = k === ws.length - 1, soft = t.endsWith('\u00ad'), piece = soft ? t.slice(0, -1) : end && /\p{L}-$/u.test(t) ? t : t + ' ';
+      const t = plain(word), end = k === ws.length - 1, soft = t.endsWith('\u00ad'), piece = !t ? '' : soft ? t.slice(0, -1) : end && t.endsWith(' ') ? t : t + ' ';
       all += piece; for (let c = 0; c < piece.length; c++) from.push([n, k]);
     }));
     return { all, from };
@@ -217,7 +251,8 @@ function viewer({ D, paper, store, seek, play, setFollow }) {
     tool('Previous result', 'M12 8l7 7-1.400 1.400L12 10.800l-5.600 5.600L5 15z', () => step(-1)), tool('Next result', 'M12 16l7-7-1.400-1.400L12 13.200 6.400 7.600 5 9z', () => step(1)), tool('Close search', 'M6.400 5L5 6.400 10.600 12 5 17.600 6.400 19 12 13.400 17.600 19 19 17.600 13.400 12 19 6.400 17.600 5 12 10.600z', () => closeFind()));
   function search() {
     const q = plain(input.value).replace(/\s+/g, ' ').trim(); hits = []; at = -1;
-    if (q.length > 1) indexed().forEach(({ all, from }, page) => {
+    const enough = q.length > 1 || /[^a-z]/.test(q);
+    if (enough) indexed().forEach(({ all, from }, page) => {
       for (let i = all.indexOf(q); i >= 0 && hits.length < 2000; i = all.indexOf(q, i + q.length)) {
         const lines = new Map(); for (let c = i; c < i + q.length; c++) { const [n, k] = from[c], w = lines.get(n); if (w) w[1] = k; else lines.set(n, [k, k]); }
         hits.push({ page, boxes: [...lines].map(([n, w]) => boxOf(page, n, ...w)) });
@@ -226,17 +261,17 @@ function viewer({ D, paper, store, seek, play, setFollow }) {
     hitLayer.forEach(l => l.replaceChildren());
     hits.forEach((h, i) => { const g = svg('g', { 'data-i': i }); h.boxes.forEach(b => g.append(box(b))); hitLayer[h.page].append(g); });
     const seen = sections.findIndex(s => s.getBoundingClientRect().bottom > 60);
-    if (hits.length) { at = Math.max(0, hits.findIndex(h => h.page >= seen)) - 1; step(1); } else count.textContent = q.length > 1 ? 'None' : '';
+    if (hits.length) { at = Math.max(0, hits.findIndex(h => h.page >= seen)) - 1; step(1); } else count.textContent = enough ? 'None' : q ? 'Type more' : '';
   }
   function step(d) {
     if (!hits.length) return;
     paper.querySelector('.hits .now')?.classList.remove('now'); at = (at + d + hits.length) % hits.length;
     paper.querySelector(`.hits [data-i="${at}"]`).classList.add('now'); count.textContent = `${at + 1} of ${hits.length}`; go(hits[at].page, hits[at].boxes[0]);
   }
-  const openFind = () => { if (innerWidth < 700) closePanel(); find.hidden = false; input.focus(); input.select(); };
+  const openFind = () => { if (innerWidth < 700) closePanel(); find.hidden = false; input.focus(); input.select(); if (input.value) search(); };
   const closeFind = () => { find.hidden = true; hits = []; hitLayer.forEach(l => l.replaceChildren()); input.blur(); };
-  let typing; input.oninput = () => { clearTimeout(typing); typing = setTimeout(search, 200); };
-  input.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); if (typing) { clearTimeout(typing); typing = null; } if (!hits.length) search(); else step(e.shiftKey ? -1 : 1); } };
+  let typing; input.oninput = () => { clearTimeout(typing); typing = setTimeout(() => { typing = null; search(); }, 200); };
+  input.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); if (typing) { clearTimeout(typing); typing = null; search(); } else if (!hits.length) search(); else step(e.shiftKey ? -1 : 1); } };
 
   // --- The panel: contents, pages, highlights, and what can be done with the whole paper.
   let tab = 'Contents';
@@ -245,7 +280,7 @@ function viewer({ D, paper, store, seek, play, setFollow }) {
   for (const t of ['Contents', 'Pages', 'Highlights']) tabs.append(make('button', { textContent: t, onclick: () => { tab = t; fill(); } }));
   tabs.append(make('button', { className: 'x', ariaLabel: 'Close', onclick: () => closePanel() }, icon('M6.400 5L5 6.400 10.600 12 5 17.600 6.400 19 12 13.400 17.600 19 19 17.600 13.400 12 19 6.400 17.600 5 12 10.600z')));
   const act = (label, onclick) => { const b = make('button', { textContent: label, onclick }); acts.append(b); return b; };
-  act('Search', () => openFind()); act('Rotate', () => rotate(turn + 90));
+  act('Search', () => openFind()); act('Rotate', () => { if (innerWidth < 700) closePanel(); rotate(turn + 90); });
   if (!claude) act('Print', () => print());                    // claude.ai does not let a page print
   act('Save PDF', () => savePdf());
   const nowPage = () => { const mid = innerHeight * .4; return Math.max(0, sections.findLastIndex(s => s.getBoundingClientRect().top < mid)); };
@@ -268,10 +303,9 @@ function viewer({ D, paper, store, seek, play, setFollow }) {
     }
   }
   const button = document.getElementById('tools');
-  const closePanel = () => { panel.hidden = true; button.setAttribute('aria-expanded', false); document.body.classList.remove('paneled'); };
-  button.hidden = false; button.onclick = () => { if (!panel.hidden) return closePanel(); panel.hidden = false; button.setAttribute('aria-expanded', true); document.body.classList.add('paneled'); fill(); };
+  const closePanel = () => { if (panel.contains(document.activeElement)) button.focus(); panel.hidden = true; button.setAttribute('aria-expanded', false); document.body.classList.remove('paneled'); };
+  button.hidden = false; button.onclick = () => { if (!panel.hidden) return closePanel(); panel.hidden = false; button.setAttribute('aria-expanded', true); document.body.classList.add('paneled'); fill(); tabs.firstChild.focus({ preventScroll: true }); };
 
-  let turn = +store.get('listen:turn:' + D.source) || 0;
   function rotate(to) {
     turn = to % 360; store.set('listen:turn:' + D.source, turn); const i = nowPage();
     paper.style.setProperty('--turn', turn + 'deg'); paper.classList.toggle('side', turn % 180 !== 0); paper.classList.toggle('turned', turn !== 0);
@@ -302,11 +336,16 @@ function viewer({ D, paper, store, seek, play, setFollow }) {
       const L = await pdfjs(); task = L.getDocument({ data, isEvalSupported: false, verbosity: 0 });
       const doc = await task.promise;
       const same = doc.numPages === pages.length;
-      let n = 0;
+      let n = 0, before = new Map();
       for (const m of same ? live() : []) {
-        const page = await doc.getPage(m.page + 1), [x0, y0, x1, y1] = page.view;
-        if (Math.abs(x1 - x0 - pages[m.page].w) > 1 || Math.abs(y1 - y0 - pages[m.page].h) > 1) throw 'other';
-        const quads = m.boxes.map(([l, t, r, b]) => [x0 + l, y1 - t, x0 + r, y1 - b]), xs = quads.flatMap(q => [q[0], q[2]]), ys = quads.flatMap(q => [q[1], q[3]]), rect = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+        const page = await doc.getPage(m.page + 1), [x0, y0, x1, y1] = page.view, turned = page.rotate % 180 !== 0, W = x1 - x0, H = y1 - y0;
+        if (Math.abs((turned ? H : W) - pages[m.page].w) > 1 || Math.abs((turned ? W : H) - pages[m.page].h) > 1) throw 'other';
+        const upright = { 0: b => b, 90: ([l, t, r, b]) => [t, H - r, b, H - l], 180: ([l, t, r, b]) => [W - r, H - b, W - l, H - t], 270: ([l, t, r, b]) => [W - b, l, W - t, r] }[page.rotate] ?? (b => b);
+        const quads = m.boxes.map(upright).map(([l, t, r, b]) => [x0 + l, y1 - t, x0 + r, y1 - b]), xs = quads.flatMap(q => [q[0], q[2]]), ys = quads.flatMap(q => [q[1], q[3]]), rect = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+        if (digest !== D.source) {                              // perhaps a copy that was saved here before
+          if (!before.has(m.page)) before.set(m.page, (await page.getAnnotations()).filter(a => a.subtype === 'Highlight'));
+          if (before.get(m.page).some(a => a.rect.every((v, i) => Math.abs(v - rect[i]) < 1))) throw 'copy';
+        }
         doc.annotationStorage.setValue('pdfjs_internal_editor_' + n++, { annotationType: L.AnnotationEditorType.HIGHLIGHT, color: [1, 3, 5].map(i => parseInt(COLORS[m.color].slice(i, i + 2), 16)), opacity: 1, pageIndex: m.page, rect, rotation: 0,
           quadPoints: quads.flatMap(([l, t, r, b]) => [l, t, r, t, l, b, r, b]), outlines: quads.map(([l, t, r, b]) => [l, b, l, t, r, t, r, b]), structTreeParentId: null, user: '',
           ...(m.note ? { popup: { contents: m.note, deleted: false, rect: [rect[2], rect[3] - 90, rect[2] + 180, rect[3]] } } : {}) });
@@ -319,7 +358,7 @@ function viewer({ D, paper, store, seek, play, setFollow }) {
       } else { const a = make('a', { href: URL.createObjectURL(file), download: filename }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
       toast(digest === D.source ? `Saved with ${n} highlight${n === 1 ? '' : 's'}` : 'Saved. This was not the exact same file, so check that the highlights are in the right place.', null, null, digest === D.source ? 4000 : 12000);
     } catch (e) {
-      toast(e === 'other' ? 'That is a different PDF. Choose the one this page was made from.' : e?.code === 'declined' ? 'Not saved' : e === 'here' || e?.code ? 'This app cannot save files. Open the page in a browser on a computer.' : 'The PDF could not be saved: ' + (e?.message || e), null, null, 10000);
+      toast(e === 'copy' ? 'That copy already holds these highlights. Choose the original PDF instead.' : e === 'other' ? 'That is a different PDF. Choose the one this page was made from.' : e?.code === 'declined' ? 'Not saved' : e === 'here' || e?.code ? 'This app cannot save files. Open the page in a browser on a computer.' : 'The PDF could not be saved: ' + (e?.message || e), null, null, 10000);
     } finally { task?.destroy(); }
   }
 
@@ -333,7 +372,8 @@ function viewer({ D, paper, store, seek, play, setFollow }) {
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'f') { e.preventDefault(); openFind(); }
     if (e.key === 'Escape') { if (!pick.hidden) { closePick(); getSelection().removeAllRanges(); } else if (!find.hidden) closeFind(); else if (!panel.hidden) closePanel(); }
   });
-  addEventListener('pagehide', () => saveNote());
+  addEventListener('pagehide', () => saveNote()); document.addEventListener('visibilitychange', () => { if (document.hidden) saveNote(); });
   drawMarks();
-  return { click };
+  // While something is being selected or written, the page does not scroll along with the voice.
+  return { click, busy: () => drag?.on || !pick.hidden || !getSelection().isCollapsed };
 }

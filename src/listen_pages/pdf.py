@@ -3,7 +3,7 @@
 Positions are in PDF points from the top left of the page. The result is the same kind of blocks that build.py makes from
 Markdown, except that a word also carries `box`: (page, left, top, right, bottom).
 """
-import ctypes, html, io, json, re, statistics, unicodedata
+import ctypes, html, io, json, math, re, statistics, unicodedata
 from collections import Counter
 from importlib.resources import files
 
@@ -59,6 +59,19 @@ def layout(path):
     return parts
 
 
+def frame(page):
+    """-> place(left, bottom, right, top): a box in the file's own coordinates, as it is seen: from the top left, with the page turned the right way."""
+    (l, b, r, t), (L, B, R, T) = page.get_mediabox(), page.get_cropbox()
+    l, b, r, t = min(l, r), min(b, t), max(l, r), max(b, t)
+    if min(r, R) > max(l, L) and min(t, T) > max(b, B):
+        l, b, r, t = max(l, L), max(b, B), min(r, R), min(t, T)
+    wide, high, turn = r - l, t - b, page.get_rotation()
+    def place(x0, y0, x1, y1):
+        x0, y0, x1, y1 = min(x0, x1) - l, t - max(y0, y1), max(x0, x1) - l, t - min(y0, y1)
+        return {90: (high - y1, x0, high - y0, x1), 180: (wide - x1, high - y1, wide - x0, high - y0), 270: (y0, wide - x1, y1, wide - x0)}.get(turn, (x0, y0, x1, y1))
+    return place
+
+
 def letters(path):
     """Every letter with its place, size and font, page by page, in the file's own order; and each page's size and picture."""
     import pypdfium2 as pdfium, pypdfium2.raw as raw
@@ -66,8 +79,8 @@ def letters(path):
     with pdfium.PdfDocument(path) as pdf:
         for number, page in enumerate(pdf):
             width, height = page.get_size()
-            left, bottom, *_ = page.get_cropbox()
-            text, found = page.get_textpage(), []
+            place, turned = frame(page), page.get_rotation()
+            text, found, upright = page.get_textpage(), [], []
             for i in range(text.count_chars()):
                 code = raw.FPDFText_GetUnicode(text.raw, i)
                 if 0xDC00 <= code < 0xE000 or 0xD800 <= code < 0xDC00 and i + 1 == text.count_chars():
@@ -76,18 +89,21 @@ def letters(path):
                     code = 0x10000 + ((code - 0xD800) << 10) + (raw.FPDFText_GetUnicode(text.raw, i + 1) - 0xDC00 & 0x3FF)
                 c = unicodedata.normalize("NFKC", chr(code))[:1] if code >= 0x1D400 else chr(code)
                 if c in "\r\n":
-                    found.append(("\n", None, 0, "", 0)); continue
+                    found.append(("\n", None, 0, "", 0)); upright.append(found[-1]); continue
                 name, flags, x, y = ctypes.create_string_buffer(120), ctypes.c_int(), ctypes.c_double(), ctypes.c_double()
                 raw.FPDFText_GetFontInfo(text.raw, i, name, 120, ctypes.byref(flags))
                 raw.FPDFText_GetCharOrigin(text.raw, i, ctypes.byref(x), ctypes.byref(y))
                 l, b, r, t = text.get_charbox(i, loose=True)
+                box = place(l, b, r, t)
                 size = raw.FPDFText_GetFontSize(text.raw, i)
                 if size <= 1.5:                             # the size is in the text matrix instead
-                    size = t - b
-                found.append((c, (number, l - left, height - (t - bottom), r - left, height - (b - bottom)), size, name.value.decode("latin1"), y.value))
+                    size = box[3] - box[1]
+                found.append((c, (number, *box), size, name.value.decode("latin1"), -place(x.value, y.value, x.value, y.value)[1] if turned else y.value))
+                if abs((math.degrees(raw.FPDFText_GetCharAngle(text.raw, i)) + turned + 180) % 360 - 180) < 10 or c.isspace():
+                    upright.append(found[-1])               # text that runs sideways cannot be selected line by line
             image = io.BytesIO()
             page.render(scale=min(2.8, 2400 / width)).to_pil().convert("RGB").save(image, "WEBP", quality=72, method=5)
-            pages.append(dict(width=width, height=height, image=image.getvalue(), text=lines(found), links=links(pdf, page, left, height + bottom)))
+            pages.append(dict(width=width, height=height, image=image.getvalue(), text=lines(upright), links=links(pdf, page)))
             out.append(found)
     return pages, out
 
@@ -102,11 +118,13 @@ def lines(found):
         if words:
             boxes = [(min(c[1][1] for c in w), min(c[1][2] for c in w), max(c[1][3] for c in w), max(c[1][4] for c in w)) for w in words]
             top, bottom = statistics.median(b[1] for b in boxes), statistics.median(b[3] for b in boxes)
-            text = ["".join("\u00ad" if c[0] in "\x02\ufffe" else c[0] for c in w if c[0] in "\x02\ufffe" or c[0].isprintable()) for w in words]
-            if bottom - top > .5 and (boxes[-1][2] - boxes[0][0] > .4 * (bottom - top) or len("".join(text)) < 3) and all(text):
+            text = ["".join(c[0] for c in w if c[0].isprintable()) or "\ufffd" for w in words]       # a sign that has no letter keeps its place
+            if words[-1][-1][0] in "\x02\ufffe":              # a hyphen that is there only because the line ended
+                text[-1] = text[-1].replace("\ufffd", "") + "\u00ad"
+            if bottom - top > .5 and (boxes[-1][2] - boxes[0][0] > .4 * (bottom - top) or len("".join(text)) < 3):
                 line = [round(top, 1), round(bottom - top, 1), " ".join(text), [round(x, 1) for b in boxes for x in (b[0], b[2])]]
                 high, was = line[1], out[-1] if out else None
-                if was and was[0] < line[0] + high and line[0] < was[0] + was[1] and -1 < line[3][0] - was[3][-1] < .6 * max(high, was[1]):
+                if was and was[0] < line[0] + high and line[0] < was[0] + was[1] and -.8 * min(high, was[1]) < line[3][0] - was[3][-1] < .6 * max(high, was[1]):
                     near = line[3][0] - was[3][-1] < .12 * max(high, was[1])       # the line went on after something raised or lowered
                     top, end = min(was[0], line[0]), max(was[0] + was[1], line[0] + high)
                     was[:] = [top, round(end - top, 1), was[2] + ("" if near else " ") + line[2], was[3][:-1] + line[3][1:] if near else was[3] + line[3]]
@@ -130,7 +148,7 @@ def lines(found):
     return out
 
 
-def links(pdf, page, left, top):
+def links(pdf, page):
     """[left, top, right, bottom, web address or [page, top]] for each link. Only web and mail addresses: nothing that could run."""
     import pypdfium2.raw as raw
     out, at, link = [], ctypes.c_int(0), raw.FPDF_LINK()
@@ -152,10 +170,11 @@ def links(pdf, page, left, top):
             if 0 <= number < len(pdf):
                 has, xyz = [ctypes.c_int() for _ in range(3)], [ctypes.c_float() for _ in range(3)]
                 raw.FPDFDest_GetLocationInPage(dest, *map(ctypes.byref, has + xyz))
-                height = pdf[number].get_cropbox()[3]
-                to = [number, round(max(0, height - xyz[1].value), 1) if has[1].value else 0]
-        if to:
-            out.append([round(v, 1) for v in (min(r.left, r.right) - left, top - max(r.top, r.bottom), max(r.left, r.right) - left, top - min(r.top, r.bottom))] + [to])
+                down = frame(pdf[number])(xyz[0].value, xyz[1].value, xyz[0].value, xyz[1].value)[1] if has[1].value else 0
+                to = [number, round(max(0, down), 1) if math.isfinite(down) else 0]
+        box = frame(page)(r.left, r.bottom, r.right, r.top)
+        if to and all(map(math.isfinite, box)):
+            out.append([*(round(v, 1) for v in box), to])
     return out
 
 

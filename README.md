@@ -133,6 +133,13 @@ A PDF is read aloud **on its own pages**. The highlight moves over the original 
 - **Your assistant explains the rest.** In the script it says what each equation and table means. Without a script, equations are
   announced by number and tables by their caption.
 - **Zoom as you like:** pinch, or Ctrl with the mouse wheel. The page button in the bar switches between the whole page and one column.
+- **It is a PDF viewer too.** Select text to copy it, highlight it in four colours, add a note, or listen from there. The list button in the bar opens the
+  contents, page pictures and your highlights, and has search (also Ctrl+F), rotate, print and **Save PDF**.
+- **Save PDF** writes your highlights and notes into a copy of the original file as ordinary PDF annotations, so other PDF apps should show them.
+
+Highlights are kept in your browser, for this paper. Save the PDF to keep them for good or move them. If the page is hosted, it does not hold the original
+PDF, so Save PDF asks you to choose it. On claude.ai the page can also keep highlights with your account, so that they follow you from
+one device to another: declare the `db`, `user` and `downloads` capabilities for it.
 
 This needs an extra part, which finds the columns, headings and equations. Install the tool like this instead, then use a `.pdf` file in the commands below:
 
@@ -157,7 +164,7 @@ uv tool install --python 3.12 "listen-pages[pdf] @ git+https://github.com/sami-r
 ## Sharing a page
 
 `make` writes two versions into the output folder. `report.html` is one file with the audio inside, to open or send. `index.html` and
-`audio-*.mp3` are for a website: upload them to the same folder, for a PDF together with the `page-*.webp` pictures. Either one contains your whole document, so share it with the
+`audio-*.mp3` are for a website: upload them to the same folder, for a PDF together with the `page-*.webp` pictures and the two `pdf*.mjs` files. Either one contains your whole document, so share it with the
 same care.
 
 ## Privacy
@@ -171,8 +178,8 @@ them once, and asks Hugging Face at each run whether the voice is still current.
 - **English only.** Kokoro gives word timings only for its English voices.
 - **Markdown and PDF only.** Ask your assistant to convert other formats first. Nested lists are shown flat, images appear as their description, and links as plain text.
 - **The script can be wrong.** An AI writes the briefing and the spoken wording. When the voice departs from the text, the page can show a "Spoken as" line, so that you can compare. The speech bubble in the bar turns it on and off.
-- **PDFs:** no scans, because they hold no text. You cannot select text on the page. Long formulas need your assistant's words. The MCP server takes only Markdown so far.
-- **Long documents** make large files: about 0.4 MB a minute, or 0.55 MB in the one-file version.
+- **PDFs:** no scans, because they hold no text. Highlights that are already in the PDF are shown, but cannot be changed. Long formulas need your assistant's words. The MCP server takes only Markdown so far.
+- **Long documents** make large files: about 0.4 MB a minute, or 0.55 MB in the one-file version. For a PDF, the one-file version also holds the original and 2.3 MB for saving into it.
 
 ## If something goes wrong
 
@@ -194,5 +201,6 @@ Bug reports and improvements are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md)
 
 The code here is under the [MIT licence](LICENSE). It builds on [Kokoro](https://github.com/hexgrad/kokoro) and
 [Misaki](https://github.com/hexgrad/misaki) (Apache 2.0). The PDF part uses [Docling](https://github.com/docling-project/docling) (MIT) and
-[pypdfium2](https://github.com/pypdfium2-team/pypdfium2) (Apache 2.0 and BSD). Installing it also installs phonemizer and
+[pypdfium2](https://github.com/pypdfium2-team/pypdfium2) (Apache 2.0 and BSD), and its pages carry a copy of
+[PDF.js](https://github.com/mozilla/pdf.js) (Apache 2.0), which saves the highlights. Installing it also installs phonemizer and
 [eSpeak NG](https://github.com/espeak-ng/espeak-ng), which are GPL-3.0. That matters if you bundle everything into a product of your own.

@@ -753,7 +753,7 @@ def make(blocks, title, out, name, lexicon=None, voice="af_heart", device="auto"
     data = json.dumps(dict(phrases=parts, changed=changed, sections=sections, audio=audio.name, dur=round(len(wav) / RATE, 2),
                            **(dict(source=hashlib.sha256(Path(pdf).read_bytes()).hexdigest()[:16], name=name,
                                    pages=[dict(w=round(p["width"], 2), h=round(p["height"], 2), text=p["text"], links=p["links"]) for p in pages]) if pages else {})),
-                      ensure_ascii=False).replace("<", "\\u003c")
+                      ensure_ascii=False, allow_nan=False).replace("<", "\\u003c")
     pictures = [f"page-{i:03}.webp" for i in range(1, len(pages or []) + 1)]
     if pages:
         from .pdf import layer

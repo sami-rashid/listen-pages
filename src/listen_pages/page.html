@@ -136,7 +136,7 @@ function paint() {
   }
   if (i !== n) {
     document.querySelectorAll('.n').forEach(e => e.classList.remove('n'));
-    if (follow && paper) show(i, false);
+    if (follow && paper && !tools?.busy()) show(i, false);
     el[i]?.classList.add('n'); cell[P[i][3]]?.classList.add('n');
     if (!document.activeElement.matches('.w')) tabStop(el[i]);
     const s = $('say').querySelector(`[data-s="${i}"]`);
@@ -156,7 +156,7 @@ function tabStop(e) {
   stop = e; e.tabIndex = 0; e.setAttribute('role', 'button');
 }
 function loop() { paint(); if (!a.paused) requestAnimationFrame(loop); }
-const setFollow = v => { follow = v; $('back').hidden = v; };
+const setFollow = v => { follow = v; $('back').hidden = v || !played; };
 const atEnd = () => a.currentTime >= D.dur - .05;
 const icon = on => { $('icon').setAttribute('d', on ? 'M6 4h4v16H6zM14 4h4v16h-4z' : 'M7 4v16l13-8z'); $('play').ariaLabel = on ? 'Pause' : 'Play'; };
 const play = () => {
@@ -222,7 +222,7 @@ if (paper) {
 // What a PDF viewer has: highlights, notes, search and so on. A phrase or an equation is given as its element, a section as its time.
 const timeOf = e => T[e.dataset.p ?? P.findIndex(p => p[3] === +e.dataset.c)];
 const tools = paper && D.pages && viewer({ D, paper, store, play, setFollow, seek: x => seek(typeof x === 'number' ? x : timeOf(x)) });
-if (tools) $('sec').hidden = true;
+if (tools) { $('sec').hidden = true; $('say').textContent = 'Tap a phrase to start there. Select text to highlight it.'; setTimeout(() => { if (!played) $('say').hidden = true; }, 9000); }
 $('seek').max = D.dur;
 $('sec').innerHTML = D.sections.map((s, i) => `<option value="${i}"></option>`).join('');
 [...$('sec').options].forEach((o, i) => o.textContent = D.sections[i][0]);
@@ -257,15 +257,18 @@ document.addEventListener('click', e => {
   if (e.target.closest('footer') || tools?.click(e)) return;
   if (document.activeElement.matches('.w')) document.activeElement.blur();   // a click is not keyboard use
   const now = Date.now(), side = e.clientX < innerWidth * .22 ? -1 : e.clientX > innerWidth * .78 ? 1 : 0;
-  if (side && now - last.at < 350 && Math.abs(e.clientX - last.x) < 40) { getSelection().removeAllRanges(); step(side, last.from); last.at = 0; if (!atEnd()) play(); return; }
+  const mouse = tools && e.pointerType === 'mouse';           // there, a double click selects a word
+  if (side && !mouse && now - last.at < 350 && Math.abs(e.clientX - last.x) < 40) { getSelection().removeAllRanges(); step(side, last.from); last.at = 0; if (!atEnd()) play(); return; }
   if (!getSelection().isCollapsed) return;
-  last = { at: now, x: e.clientX, from: a.currentTime };
+  last = { at: now, x: e.clientX, from: a.currentTime, paused: a.paused };
   const hit = q => tools ? document.elementsFromPoint(e.clientX, e.clientY).map(x => x.closest(q)).find(Boolean) : e.target.closest(q);
   const area = hit('.area');
   if (area) { seek(timeOf(area)); play(); return; }
   const w = hit('.w') || e.target.closest('p,h2,td')?.querySelector('.w');
   if (w) { seek(T[w.dataset.p]); play(); }
 });
+// The first click of a double click has started the voice. Selecting a word takes that back.
+if (tools) document.addEventListener('dblclick', e => { if (e.target.closest('.text') && !getSelection().isCollapsed && Date.now() - last.at < 800) { setFollow(false); if (last.paused) a.pause(); a.currentTime = last.from; paint(); } });
 for (const ev of ['wheel', 'touchmove']) addEventListener(ev, e => { if (!a.paused && !e.target.closest?.('footer,.ui') && !e.ctrlKey && !(e.touches?.length > 1)) setFollow(false); }, { passive: true });
 // The scrollbar and the scrolling keys count as scrolling too.
 addEventListener('mousedown', e => { if (!a.paused && e.target === document.documentElement && e.clientX >= e.target.clientWidth) setFollow(false); });

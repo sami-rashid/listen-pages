@@ -94,5 +94,15 @@ def test_a_raised_number_stays_on_its_line():
     assert len(got[0][3]) == 2 * len(got[0][2].split(" "))
 
 
+def test_a_word_without_letters_does_not_remove_its_line():
+    strange = [("\x03", (0, 25, 0, 30, 10), 10, "Symbol", 0)]
+    assert pdf.lines(spaced("some ") + strange + spaced(" words", x=30))[0][2] == "some \ufffd words"
+
+
+def test_only_the_last_hyphen_of_a_line_is_soft():
+    hyphen = lambda x: [("\x02", (0, x, 0, x + 5, 10), 10, "Times", 0)]
+    assert pdf.lines(spaced("a ") + hyphen(10) + spaced(" envi", x=15) + hyphen(40))[0][2] == "a \ufffd envi\u00ad"
+
+
 def test_sideways_text_is_left_out():
     assert pdf.lines([(c, (0, 5, 100 - 9 * i, 14, 109 - 9 * i), 10, "Times", 0) for i, c in enumerate("arXiv")]) == []
