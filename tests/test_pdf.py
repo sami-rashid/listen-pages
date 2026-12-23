@@ -96,12 +96,12 @@ def test_a_raised_number_stays_on_its_line():
 
 def test_a_word_without_letters_does_not_remove_its_line():
     strange = [("\x03", (0, 25, 0, 30, 10), 10, "Symbol", 0)]
-    assert pdf.lines(spaced("some ") + strange + spaced(" words", x=30))[0][2] == "some \ufffd words"
+    assert pdf.lines(spaced("some ") + strange + spaced(" words", x=30))[0][2] == "some \u25a1 words"
 
 
 def test_only_the_last_hyphen_of_a_line_is_soft():
     hyphen = lambda x: [("\x02", (0, x, 0, x + 5, 10), 10, "Times", 0)]
-    assert pdf.lines(spaced("a ") + hyphen(10) + spaced(" envi", x=15) + hyphen(40))[0][2] == "a \ufffd envi\u00ad"
+    assert pdf.lines(spaced("a ") + hyphen(10) + spaced(" envi", x=15) + hyphen(40))[0][2] == "a \u25a1 envi\u00ad"
 
 
 def test_sideways_text_is_left_out():

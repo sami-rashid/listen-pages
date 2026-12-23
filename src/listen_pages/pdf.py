@@ -118,9 +118,9 @@ def lines(found):
         if words:
             boxes = [(min(c[1][1] for c in w), min(c[1][2] for c in w), max(c[1][3] for c in w), max(c[1][4] for c in w)) for w in words]
             top, bottom = statistics.median(b[1] for b in boxes), statistics.median(b[3] for b in boxes)
-            text = ["".join(c[0] for c in w if c[0].isprintable()) or "\ufffd" for w in words]       # a sign that has no letter keeps its place
+            text = ["".join(c[0] for c in w if c[0].isprintable()) or "\u25a1" for w in words]       # a sign that has no letter keeps its place
             if words[-1][-1][0] in "\x02\ufffe":              # a hyphen that is there only because the line ended
-                text[-1] = text[-1].replace("\ufffd", "") + "\u00ad"
+                text[-1] = text[-1].replace("\u25a1", "") + "\u00ad"
             if bottom - top > .5 and (boxes[-1][2] - boxes[0][0] > .4 * (bottom - top) or len("".join(text)) < 3):
                 line = [round(top, 1), round(bottom - top, 1), " ".join(text), [round(x, 1) for b in boxes for x in (b[0], b[2])]]
                 high, was = line[1], out[-1] if out else None
