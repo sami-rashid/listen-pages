@@ -87,9 +87,76 @@ def letters(path):
                 found.append((c, (number, l - left, height - (t - bottom), r - left, height - (b - bottom)), size, name.value.decode("latin1"), y.value))
             image = io.BytesIO()
             page.render(scale=min(2.8, 2400 / width)).to_pil().convert("RGB").save(image, "WEBP", quality=72, method=5)
-            pages.append(dict(width=width, height=height, image=image.getvalue()))
+            pages.append(dict(width=width, height=height, image=image.getvalue(), text=lines(found), links=links(pdf, page, left, height + bottom)))
             out.append(found)
     return pages, out
+
+
+def lines(found):
+    """What can be selected and searched on a page: [top, height, "the line", [left, right of each word...]] for each line."""
+    out, words, word = [], [], []
+    def close():
+        nonlocal words, word
+        if word:
+            words.append(word); word = []
+        if words:
+            boxes = [(min(c[1][1] for c in w), min(c[1][2] for c in w), max(c[1][3] for c in w), max(c[1][4] for c in w)) for w in words]
+            top, bottom = statistics.median(b[1] for b in boxes), statistics.median(b[3] for b in boxes)
+            text = ["".join("\u00ad" if c[0] in "\x02\ufffe" else c[0] for c in w if c[0] in "\x02\ufffe" or c[0].isprintable()) for w in words]
+            if bottom - top > .5 and (boxes[-1][2] - boxes[0][0] > .4 * (bottom - top) or len("".join(text)) < 3) and all(text):
+                line = [round(top, 1), round(bottom - top, 1), " ".join(text), [round(x, 1) for b in boxes for x in (b[0], b[2])]]
+                high, was = line[1], out[-1] if out else None
+                if was and was[0] < line[0] + high and line[0] < was[0] + was[1] and -1 < line[3][0] - was[3][-1] < .6 * max(high, was[1]):
+                    near = line[3][0] - was[3][-1] < .12 * max(high, was[1])       # the line went on after something raised or lowered
+                    top, end = min(was[0], line[0]), max(was[0] + was[1], line[0] + high)
+                    was[:] = [top, round(end - top, 1), was[2] + ("" if near else " ") + line[2], was[3][:-1] + line[3][1:] if near else was[3] + line[3]]
+                else:
+                    out.append(line)
+        words = []
+    for c in found:
+        if c[1] is None:
+            close(); continue
+        before = word[-1] if word else words[-1][-1] if words else None
+        if before and not c[0].isspace():
+            high = max(1, before[1][4] - before[1][2])
+            if c[1][1] < before[1][1] - high or c[1][1] - before[1][3] > 3 * high or min(c[1][4], before[1][4]) < max(c[1][2], before[1][2]):
+                close()                                     # another line or column, though the file does not say so
+        if c[0].isspace():
+            if word:
+                words.append(word); word = []
+        else:
+            word.append(c)
+    close()
+    return out
+
+
+def links(pdf, page, left, top):
+    """[left, top, right, bottom, web address or [page, top]] for each link. Only web and mail addresses: nothing that could run."""
+    import pypdfium2.raw as raw
+    out, at, link = [], ctypes.c_int(0), raw.FPDF_LINK()
+    while raw.FPDFLink_Enumerate(page, ctypes.byref(at), ctypes.byref(link)):
+        r, to = raw.FS_RECTF(), None
+        if not raw.FPDFLink_GetAnnotRect(link, ctypes.byref(r)):
+            continue
+        dest, action = raw.FPDFLink_GetDest(pdf, link), raw.FPDFLink_GetAction(link)
+        kind = raw.FPDFAction_GetType(action) if action else 0
+        if kind == raw.PDFACTION_URI:
+            size = raw.FPDFAction_GetURIPath(pdf, action, None, 0)
+            text = ctypes.create_string_buffer(size)
+            raw.FPDFAction_GetURIPath(pdf, action, text, size)
+            address = text.value.decode("utf-8", "replace")
+            to = address if re.match(r"(https?://|mailto:)", address, re.I) else None
+        elif dest or kind == raw.PDFACTION_GOTO:
+            dest = dest or raw.FPDFAction_GetDest(pdf, action)
+            number = raw.FPDFDest_GetDestPageIndex(pdf, dest) if dest else -1
+            if 0 <= number < len(pdf):
+                has, xyz = [ctypes.c_int() for _ in range(3)], [ctypes.c_float() for _ in range(3)]
+                raw.FPDFDest_GetLocationInPage(dest, *map(ctypes.byref, has + xyz))
+                height = pdf[number].get_cropbox()[3]
+                to = [number, round(max(0, height - xyz[1].value), 1) if has[1].value else 0]
+        if to:
+            out.append([round(v, 1) for v in (min(r.left, r.right) - left, top - max(r.top, r.bottom), max(r.left, r.right) - left, top - min(r.top, r.bottom))] + [to])
+    return out
 
 
 def assign(parts, chars):
@@ -241,6 +308,13 @@ class Reader:
         body = [c[2] for (label, _), g in zip(self.parts, self.got) if label == "text" for frag in g for c in frag if c[1]]
         self.body = statistics.median(body) if body else 10
         self.seen = {w.lower() for page in chars for w in re.findall(r"[^\W\d_]+(?:-[^\W\d_]+)*", "".join(c[0] for c in page).replace("\x02", " "))}
+        for page in self.pages:
+            for a, b in zip(page["text"], page["text"][1:]):    # a hyphen at the end of a line: only for the line, or part of the word?
+                if a[2].endswith("\u00ad"):
+                    first, second = a[2].split(" ")[-1][:-1].lower(), re.split(r"[^\w-]", b[2].lower())[0]
+                    head = re.split(r"[^\w]", first)[-1]
+                    if f"{head}-{second}" in self.seen or head + second not in self.known and head + second not in self.seen and head in self.known and second.split("-")[0] in self.known:
+                        a[2] = a[2][:-1] + "-"
         self.read, self.asked = dict(spec.get("read", {})), []
         self.used_say, self.skipped, self.dropped = set(), Counter(), []
 
@@ -527,5 +601,5 @@ def layer(blocks, pages, source):
             column = min((a for a in b["area"] if a[0] == p), key=lambda a: abs((a[1] + a[3]) - (of[0][0] + of[0][2])), default=(p, *of[0]))
             marks[p].append(f'<g class="w" data-p="{phrase}" {place(column)}>' + "".join(rect(l - 1.5, t - .5, r + 1.5, bottom + .5) for l, t, r, bottom in of) + "</g>")
     return '<div id="pages"><div id="sheet">' + "".join(
-        f'<section style="aspect-ratio:{p["width"]:.2f}/{p["height"]:.2f}" data-w="{p["width"]:.1f}"><img src="{html.escape(source(i))}" alt="Page {i + 1}" {"loading=lazy " if i > 1 else ""}decoding="async">'
-        f'<svg viewBox="0 0 {p["width"]:.2f} {p["height"]:.2f}" preserveAspectRatio="none">{"".join(marks[i])}</svg></section>' for i, p in enumerate(pages)) + "</div></div>"
+        f'<section style="--w:{p["width"]:.2f};--h:{p["height"]:.2f}" data-w="{p["width"]:.1f}"><div class="leaf"><img src="{html.escape(source(i))}" alt="Page {i + 1}" {"loading=lazy " if i > 1 else ""}decoding="async">'
+        f'<svg viewBox="0 0 {p["width"]:.2f} {p["height"]:.2f}" preserveAspectRatio="none">{"".join(marks[i])}</svg></div></section>' for i, p in enumerate(pages)) + "</div></div>"

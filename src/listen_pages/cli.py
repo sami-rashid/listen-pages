@@ -1,5 +1,5 @@
 """Command line for listen-pages."""
-import argparse, hashlib, json, os, re, sys
+import argparse, json, os, re, sys
 from pathlib import Path
 
 from . import __version__, build
@@ -77,9 +77,9 @@ def main(argv=None):
                 raise build.ScriptError("only English voices give word timings: use one that starts with a (American) or b (British)")
             lexicon = read_lexicon(a.lexicon)
             single, audio = build.make(blocks, title, a.out or document.with_name(document.stem + "-listen"), document.stem,
-                                       lexicon, a.voice, a.device, pages, hashlib.sha256(document.read_bytes()).hexdigest()[:16] if paper else None)
+                                       lexicon, a.voice, a.device, pages, document if paper else None)
             print(f"Done. Open this file in a browser, or send it to your phone:\n  {single.resolve()}")
-            print(f"To host it, upload index.html{', the page-*.webp pictures' if paper else ''} and {audio.name} from the same folder.")
+            print(f"To host it, upload index.html{', the page-*.webp pictures, the two pdf*.mjs files' if paper else ''} and {audio.name} from the same folder.")
     except (build.ScriptError, OSError) as e:
         print(f"listen-pages: {e}", file=sys.stderr)
         return 1

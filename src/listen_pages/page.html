@@ -59,6 +59,7 @@ svg{width:20px;height:20px;fill:currentColor;display:block;margin:auto}
 @media(max-width:600px){.row{gap:2px;padding:0 6px}#clock i,#in,#out{display:none}#sec{flex:1 1 0;max-width:none;width:0}#gap{display:none}#say{font-size:13px;padding:3px 10px}#say b{display:none}.c4 thead{display:none}.c4 tr{display:block;padding:12px 0;border-bottom:1px solid var(--rule)}.c4 td{display:block;border:0;padding:4px 0}.c4 td::before{content:attr(data-l);display:block;color:var(--soft);font-size:13px;font-weight:600}.c6{min-width:560px}}
 @media(max-width:365px){.row button{width:36px;min-width:36px}#rate{width:44px}#sec{min-width:30px;padding:0 2px}}
 #words[aria-pressed=false]{color:var(--soft)}
+[[VIEWCSS]]
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -74,6 +75,7 @@ svg{width:20px;height:20px;fill:currentColor;display:block;margin:auto}
 <button id="play" aria-label="Play"><svg viewBox="0 0 24 24"><path id="icon" d="M7 4v16l13-8z"/></svg></button>
 <button id="next" aria-label="Next sentence"><svg viewBox="0 0 24 24"><path d="M16.500 5H19v14h-2.500zM4 5v14l11-7z"/></svg></button>
 <span id="clock">Loading</span>
+<button id="tools" aria-label="Contents, pages, highlights, search" title="Contents, pages, highlights, search" aria-expanded="false" hidden><svg viewBox="0 0 24 24"><path d="M4 5h16v2H4zM4 11h16v2H4zM4 17h10v2H4z"/></svg></button>
 <select id="sec" aria-label="Section"></select>
 <span id="gap"></span>
 <button id="words" aria-label="Show the spoken words" title="Show the spoken words" hidden><svg viewBox="0 0 24 24"><path id="wordsicon"/></svg></button>
@@ -82,9 +84,10 @@ svg{width:20px;height:20px;fill:currentColor;display:block;margin:auto}
 </div></footer>
 <audio id="a" preload="auto"></audio>
 <script type="text/plain" id="mp3">[[AUDIO]]</script>
-<script type="application/json" id="data">[[DATA]]</script>
+[[PDF]]<script type="application/json" id="data">[[DATA]]</script>
 <script>
 {
+[[VIEWER]]
 const $ = id => document.getElementById(id), D = JSON.parse($('data').textContent), a = $('a');
 // A phrase is [start time, sentence, spoken text, table cell].
 const P = D.phrases, T = P.map(p => p[0]), sentOf = P.map(p => p[1]);
@@ -111,6 +114,7 @@ function showOnPaper(e, always) {
   if (all.height <= bottom) {                               // the whole page fits, so turn pages instead of scrolling
     if (all.top < -2 || all.bottom > bottom + 2) scrollBy({ top: all.top - (bottom - all.height) / 2, behavior: smooth });
   } else if (always || box.top < 70 || box.bottom > bottom * .72) scrollBy({ top: box.top - bottom * .3, behavior: smooth });
+  if (paper.classList.contains('turned')) { const r = paper.getBoundingClientRect(); if (box.left < r.left || box.right > r.right) paper.scrollBy({ left: box.left - r.left - 20, behavior: smooth }); return; }
   const scale = page.offsetWidth / page.dataset.w, wide = (e.dataset.r - e.dataset.l) * scale, room = paper.clientWidth;
   if (page.offsetWidth > room) paper.scrollTo({ left: e.dataset.l * scale - Math.max(8, (room - wide) / 2), behavior: smooth });
 }
@@ -215,6 +219,10 @@ if (paper) {
   paper.addEventListener('gesturestart', e => e.preventDefault());
   paper.addEventListener('wheel', e => { if (e.ctrlKey) { e.preventDefault(); zoomAt(zoom * Math.exp(-e.deltaY / 400), e.clientX, e.clientY); } }, { passive: false });
 }
+// What a PDF viewer has: highlights, notes, search and so on. A phrase or an equation is given as its element, a section as its time.
+const timeOf = e => T[e.dataset.p ?? P.findIndex(p => p[3] === +e.dataset.c)];
+const tools = paper && D.pages && viewer({ D, paper, store, play, setFollow, seek: x => seek(typeof x === 'number' ? x : timeOf(x)) });
+if (tools) $('sec').hidden = true;
 $('seek').max = D.dur;
 $('sec').innerHTML = D.sections.map((s, i) => `<option value="${i}"></option>`).join('');
 [...$('sec').options].forEach((o, i) => o.textContent = D.sections[i][0]);
@@ -246,23 +254,24 @@ a.onpause = () => { document.body.classList.remove('on'); icon(false); store.set
 let last = { at: 0, x: 0, from: 0 };
 document.addEventListener('click', e => {
   if (e.detail) e.target.closest('button')?.blur();            // so that space plays and pauses after a click
-  if (e.target.closest('footer')) return;
+  if (e.target.closest('footer') || tools?.click(e)) return;
   if (document.activeElement.matches('.w')) document.activeElement.blur();   // a click is not keyboard use
   const now = Date.now(), side = e.clientX < innerWidth * .22 ? -1 : e.clientX > innerWidth * .78 ? 1 : 0;
   if (side && now - last.at < 350 && Math.abs(e.clientX - last.x) < 40) { getSelection().removeAllRanges(); step(side, last.from); last.at = 0; if (!atEnd()) play(); return; }
   if (!getSelection().isCollapsed) return;
   last = { at: now, x: e.clientX, from: a.currentTime };
-  const area = e.target.closest('.area');
-  if (area) { seek(T[P.findIndex(p => p[3] === +area.dataset.c)]); play(); return; }
-  const w = e.target.closest('.w') || e.target.closest('p,h2,td')?.querySelector('.w');
+  const hit = q => tools ? document.elementsFromPoint(e.clientX, e.clientY).map(x => x.closest(q)).find(Boolean) : e.target.closest(q);
+  const area = hit('.area');
+  if (area) { seek(timeOf(area)); play(); return; }
+  const w = hit('.w') || e.target.closest('p,h2,td')?.querySelector('.w');
   if (w) { seek(T[w.dataset.p]); play(); }
 });
-for (const ev of ['wheel', 'touchmove']) addEventListener(ev, e => { if (!a.paused && !e.target.closest?.('footer') && !e.ctrlKey && !(e.touches?.length > 1)) setFollow(false); }, { passive: true });
+for (const ev of ['wheel', 'touchmove']) addEventListener(ev, e => { if (!a.paused && !e.target.closest?.('footer,.ui') && !e.ctrlKey && !(e.touches?.length > 1)) setFollow(false); }, { passive: true });
 // The scrollbar and the scrolling keys count as scrolling too.
 addEventListener('mousedown', e => { if (!a.paused && e.target === document.documentElement && e.clientX >= e.target.clientWidth) setFollow(false); });
 addEventListener('keydown', e => {
   const on = e.target;
-  if (e.ctrlKey || e.metaKey || e.altKey || on.matches('select')) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || on.matches('select,textarea,input:not(#seek)')) return;
   const side = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
   if (on.id === 'seek' && e.key !== ' ') { if (side) { e.preventDefault(); seek(Math.min(D.dur, a.currentTime + side * 5)); } return; }
   if (!a.paused && ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(e.key)) setFollow(false);

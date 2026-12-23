@@ -732,8 +732,8 @@ def check(blocks):
     return "\n".join(lines)
 
 
-def make(blocks, title, out, name, lexicon=None, voice="af_heart", device="auto", pages=None, source=None):
-    """Write index.html + audio-*.mp3 (for hosting) and <name>.html (one file with everything inside). pages: those of a PDF."""
+def make(blocks, title, out, name, lexicon=None, voice="af_heart", device="auto", pages=None, pdf=None):
+    """Write index.html + audio-*.mp3 (for hosting) and <name>.html (one file with everything inside). pages: those of the file pdf."""
     import soundfile as sf
     out = Path(out)
     need(not out.exists() or out.is_dir(), f"{out} is a file. Choose a folder for the page")
@@ -750,19 +750,27 @@ def make(blocks, title, out, name, lexicon=None, voice="af_heart", device="auto"
     audio = out / f"audio-{hashlib.sha256(wav.tobytes()).hexdigest()[:8]}.mp3"
     sf.write(audio, wav, RATE, format="MP3", bitrate_mode="CONSTANT", compression_level=.7)
     brief, doc, parts, changed, sections = render(blocks)
-    data = json.dumps(dict(phrases=parts, changed=changed, sections=sections, audio=audio.name, source=source,
-                           dur=round(len(wav) / RATE, 2))).replace("<", "\\u003c")
+    data = json.dumps(dict(phrases=parts, changed=changed, sections=sections, audio=audio.name, dur=round(len(wav) / RATE, 2),
+                           **(dict(source=hashlib.sha256(Path(pdf).read_bytes()).hexdigest()[:16], name=name,
+                                   pages=[dict(w=round(p["width"], 2), h=round(p["height"], 2), text=p["text"], links=p["links"]) for p in pages]) if pages else {})),
+                      ensure_ascii=False).replace("<", "\\u003c")
     pictures = [f"page-{i:03}.webp" for i in range(1, len(pages or []) + 1)]
     if pages:
         from .pdf import layer
         for file, p in zip(pictures, pages):
             (out / file).write_bytes(p["image"])
+        library = {f.name: f.read_bytes() for f in (HERE / "pdfjs").glob("*.mjs")}
+        for file, code in library.items():                      # writes the highlights into the PDF
+            (out / file).write_bytes(code)
     def page(sound):
         shown = doc
         if pages:
             shown = layer(blocks, pages, (lambda i: "data:image/webp;base64," + base64.b64encode(pages[i]["image"]).decode()) if sound else pictures.__getitem__)
-        fill = dict(TITLE=html.escape(title), BRIEF=brief, DOC=shown, DATA=data, AUDIO=sound)
-        return re.sub(r"\[\[(TITLE|BRIEF|DOC|DATA|AUDIO)\]\]", lambda m: fill[m[1]], (HERE / "page.html").read_text("utf-8"))
+        inside = dict(pdf=Path(pdf).read_bytes(), pdfjs=library["pdf.min.mjs"], **{"pdfjs-worker": library["pdf.worker.min.mjs"]}) if pages and sound else {}
+        fill = dict(TITLE=html.escape(title), BRIEF=brief, DOC=shown, DATA=data, AUDIO=sound,
+                    PDF="".join(f'<script type="text/plain" id="{i}">{base64.b64encode(b).decode()}</script>\n' for i, b in inside.items()),
+                    **{k: (HERE / f).read_text("utf-8") if pages else "" for k, f in (("VIEWER", "viewer.js"), ("VIEWCSS", "viewer.css"))})
+        return re.sub(r"\[\[(TITLE|BRIEF|DOC|DATA|AUDIO|PDF|VIEWER|VIEWCSS)\]\]", lambda m: fill[m[1]], (HERE / "page.html").read_text("utf-8"))
     index.write_text(page(""), "utf-8")
     single = out / f"{name}.html"
     single.write_text(page(base64.b64encode(audio.read_bytes()).decode()), "utf-8")

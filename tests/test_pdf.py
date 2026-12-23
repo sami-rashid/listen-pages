@@ -73,3 +73,26 @@ def test_formulas(parts, said):
 def test_boxes_follow_the_lines():
     boxes = pdf.Reader.boxes([c for c in ink("ab\ncd") if c[1]])
     assert len(boxes) == 2 and boxes[0][2] < boxes[1][2]
+
+
+def spaced(text, x=0, y=0):
+    return [(c, (0, x + 5 * i, y, x + 5 * i + 5, y + 10), 10, "Times", -y) for i, c in enumerate(text)]
+
+
+def test_lines_for_selecting():
+    got = pdf.lines(spaced("two words") + [("\n", None, 0, "", 0)] + spaced("next", y=12))
+    assert got == [[0, 10, "two words", [0, 15, 20, 45]], [12, 10, "next", [0, 20]]]
+
+
+def test_columns_are_not_one_line():
+    assert [line[2] for line in pdf.lines(spaced("left") + spaced("right", x=300))] == ["left", "right"]
+
+
+def test_a_raised_number_stays_on_its_line():
+    got = pdf.lines(spaced("Bae") + [("\n", None, 0, "", 0)] + [("1", (0, 15.2, -3, 18, 3), 6, "Times", 3)] + [("\n", None, 0, "", 0)] + spaced(", X", x=18.5))
+    assert [line[2] for line in got] == ["Bae1, X"]
+    assert len(got[0][3]) == 2 * len(got[0][2].split(" "))
+
+
+def test_sideways_text_is_left_out():
+    assert pdf.lines([(c, (0, 5, 100 - 9 * i, 14, 109 - 9 * i), 10, "Times", 0) for i, c in enumerate("arXiv")]) == []
