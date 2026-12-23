@@ -1,7 +1,7 @@
 {
   "name": "listen-pages",
   "displayName": "Listen pages",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Turn a document, a PDF or a long reply into a page that reads itself aloud, with soft phrase highlighting.",
   "author": { "name": "sami-rashid", "url": "https://github.com/sami-rashid" },
   "homepage": "https://github.com/sami-rashid/listen-pages",
