@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>[[TITLE]]</title>
+<meta name="claude:search" content="A document that reads itself aloud. Short phrases light up softly as they are spoken, like song lyrics or a read-along transcript. Tap any phrase to play from there, skip by sentence, change speed, or jump between sections. A short briefing comes first, then the full text with tables.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#07130d);--ink:light-dark(#0b0b10,#e9f5ee);--soft:light-dark(#56605a,#9db3a6);--rule:light-dark(#d5ddd8,#24382d);--sent:light-dark(#d9f5e6,#123d29);--word:light-dark(#00a862,#3ddc97);--onword:light-dark(#fff,#04120b);--band:light-dark(#00613a,#04281a);--bar:light-dark(#fff,#0c1d14)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip;padding-bottom:190px;touch-action:manipulation}
+.in{max-width:760px;margin:auto;padding:0 20px}
+header{background:var(--band);color:#fff;padding:36px 0 44px}
+h1,h2{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-weight:500;line-height:1.15}
+h1{font-size:18px;margin:0 0 22px;color:#bfe9d3}
+#brief p{font:500 clamp(22px,4.6vw,30px)/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;margin:0 0 .8em}
+#brief p:last-child{margin:0}
+#doc{padding-top:20px}
+h2{font-size:27px;margin:1.7em 0 .5em}h2.h1{font-size:32px;margin-top:.7em}
+.li{padding-left:18px;border-left:2px solid var(--rule)}
+.scroll{overflow-x:auto;margin:1.2em 0}
+table{border-collapse:collapse;width:100%;font-size:15px;line-height:1.5}
+th,td{text-align:left;vertical-align:top;padding:9px 12px 9px 0;border-bottom:1px solid var(--rule)}
+th{color:var(--soft);font-weight:600}
+.w{cursor:pointer;border-radius:5px;-webkit-box-decoration-break:clone;box-decoration-break:clone;transition:background-color .35s,box-shadow .35s,opacity .35s}
+.b{font-weight:600}.i{font-style:italic}.c{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.88em;overflow-wrap:anywhere}
+main .w.n{background:var(--sent);box-shadow:0 0 0 3px var(--sent)}
+pre{overflow-x:auto;font:14px/1.5 ui-monospace,Menlo,Consolas,monospace;padding:12px;border:1px solid var(--rule);border-radius:8px}
+pre.n{border-color:var(--word)}
+td.n,tr.n{box-shadow:inset 0 -2px var(--word)}
+.on header .w{opacity:.5}.on header .w.k{opacity:.8}.on header .w.n{opacity:1}
+footer{position:fixed;inset:auto 0 0;background:var(--bar);border-top:1px solid var(--rule);padding:10px 0 max(12px,env(safe-area-inset-bottom))}
+#say{font-size:14px;line-height:1.4;color:var(--soft);margin:0 0 6px;height:4.2em;overflow:hidden}
+#say span{transition:color .35s}#say .n{color:var(--ink);font-weight:600}
+.row{display:flex;align-items:center;gap:8px}
+button,select{font:600 15px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:none;border:1px solid var(--rule);border-radius:22px;height:44px;min-width:44px;padding:0 12px;cursor:pointer}
+select{background:var(--bar)}#sec{flex:1;width:0;text-overflow:ellipsis}
+#play{background:var(--word);color:var(--onword);border:0;width:56px;height:52px;border-radius:26px;display:grid;place-items:center;padding:0}
+svg{width:22px;height:22px;fill:currentColor;display:block;margin:auto}
+#seek{flex:1;width:0;accent-color:var(--word);height:24px;margin:0;display:block}
+#clock{font-size:13px;color:var(--soft);font-variant-numeric:tabular-nums;white-space:nowrap}
+#back{position:absolute;right:20px;top:-56px;background:var(--ink);color:var(--bg);border:0}
+:focus-visible{outline:3px solid var(--word);outline-offset:2px}[hidden]{display:none!important}
+@media(max-width:600px){.c4 thead{display:none}.c4 tr{display:block;padding:12px 0;border-bottom:1px solid var(--rule)}.c4 td{display:block;border:0;padding:4px 0}.c4 td::before{content:attr(data-l);display:block;color:var(--soft);font-size:13px;font-weight:600}.c6{min-width:560px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header id="top"><div class="in"><h1>[[TITLE]]: briefing</h1><div id="brief">[[BRIEF]]</div></div></header>
+<main class="in" id="doc">[[DOC]]</main>
+<footer><div class="in" style="position:relative">
+<button id="back" hidden>Back to reading</button>
+<p id="say"></p>
+<div class="row"><input id="seek" type="range" min="0" max="1" step="0.1" value="0" aria-label="Position"><span id="clock">Loading</span></div>
+<div class="row">
+<button id="prev" aria-label="Previous sentence"><svg viewBox="0 0 24 24"><path d="M5 5h2.5v14H5zM20 5v14L9 12z"/></svg></button>
+<button id="play" aria-label="Play"><svg viewBox="0 0 24 24"><path id="icon" d="M7 4v16l13-8z"/></svg></button>
+<button id="next" aria-label="Next sentence"><svg viewBox="0 0 24 24"><path d="M16.500 5H19v14h-2.500zM4 5v14l11-7z"/></svg></button>
+<select id="sec" aria-label="Section"></select>
+<select id="rate" aria-label="Speed"></select>
+</div></div></footer>
+<audio id="a" preload="auto"></audio>
+<script type="text/plain" id="mp3">[[AUDIO]]</script>
+<script type="application/json" id="data">[[DATA]]</script>
+<script>
+{
+const $ = id => document.getElementById(id), D = JSON.parse($('data').textContent), a = $('a');
+// A phrase is [start time, sentence, spoken text, table cell].
+const P = D.phrases, T = P.map(p => p[0]), sentOf = P.map(p => p[1]);
+const el = [], cell = {};
+document.querySelectorAll('.w').forEach(e => el[e.dataset.p] = e);
+document.querySelectorAll('[data-c]').forEach(e => cell[e.dataset.c] = e);
+const starts = []; sentOf.forEach((s, i) => starts[s] ??= T[i]);
+if (!$('brief').childElementCount) $('top').hidden = true;
+const store = { get: k => { try { return localStorage.getItem(k) } catch { return null } }, set: (k, v) => { try { localStorage.setItem(k, v) } catch {} } };
+const key = 'listen:' + D.audio;
+const mmss = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+// Last index whose start is at or before t.
+const at = (list, t) => { let lo = 0, hi = list.length; while (lo < hi) { const m = (lo + hi) >> 1; if (list[m] <= t + .02) lo = m + 1; else hi = m; } return Math.max(0, lo - 1); };
+
+let n = -1, k = -1, follow = true;
+const inSent = j => P.map((_, i) => i).filter(i => sentOf[i] === j);
+function show(i) {
+  const e = el[i] || cell[P[i][3]];
+  e?.scrollIntoView({ block: 'center', inline: 'nearest', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
+}
+function paint() {
+  const t = a.currentTime, i = at(T, t), j = sentOf[i];
+  if (j !== k) {
+    if (k >= 0) inSent(k).forEach(p => el[p]?.classList.remove('k'));
+    inSent(j).forEach(p => el[p]?.classList.add('k'));
+    $('say').replaceChildren(...(D.changed[j] ? ['Spoken as:', ...inSent(j).map(p => {
+      const s = document.createElement('span'); s.dataset.s = p; s.textContent = (/^[.,;:]/.test(P[p][2]) ? '' : ' ') + P[p][2]; return s; })] : []));
+    $('sec').value = at(D.sections.map(s => s[1]), t);
+    if (follow) show(i);
+    k = j; store.set(key, t);
+  }
+  if (i !== n) {
+    document.querySelectorAll('.n').forEach(e => e.classList.remove('n'));
+    el[i]?.classList.add('n'); cell[P[i][3]]?.classList.add('n');
+    const s = $('say').querySelector(`[data-s="${i}"]`);
+    if (s) { s.classList.add('n'); $('say').scrollTop = s.offsetTop - $('say').offsetTop - 20; }
+    n = i;
+  }
+  $('seek').value = t; $('clock').textContent = mmss(t) + ' / ' + mmss(D.dur);
+}
+function loop() { paint(); if (!a.paused) requestAnimationFrame(loop); }
+const setFollow = v => { follow = v; $('back').hidden = v; };
+const play = () => a.play().catch(() => { $('clock').textContent = 'Tap play'; });
+const seek = t => { a.currentTime = Math.max(0, t); setFollow(true); paint(); show(n); };
+const step = (d, from = a.currentTime) => {
+  const j = at(starts, from);
+  seek(starts[d < 0 && from - starts[j] > 1.5 ? j : Math.max(0, Math.min(starts.length - 1, j + d))]);
+};
+const toggle = () => a.paused ? play() : a.pause();
+
+$('seek').max = D.dur;
+$('sec').innerHTML = D.sections.map((s, i) => `<option value="${i}"></option>`).join('');
+[...$('sec').options].forEach((o, i) => o.textContent = D.sections[i][0]);
+$('rate').innerHTML = [.8, 1, 1.25, 1.5, 1.75, 2, 2.5].map(r => `<option value="${r}">${r}×</option>`).join('');
+$('rate').value = store.get('listen:rate') || 1;
+const setRate = () => { a.defaultPlaybackRate = a.playbackRate = +$('rate').value; store.set('listen:rate', $('rate').value); };
+$('rate').onchange = setRate;
+$('sec').onchange = e => { seek(D.sections[e.target.value][1]); play(); };
+$('seek').oninput = e => seek(+e.target.value);
+$('play').onclick = toggle; $('prev').onclick = () => step(-1); $('next').onclick = () => step(1);
+$('back').onclick = () => { setFollow(true); show(n); };
+a.onplay = () => { document.body.classList.add('on'); $('icon').setAttribute('d', 'M6 4h4v16H6zM14 4h4v16h-4z'); $('play').ariaLabel = 'Pause'; loop(); };
+a.onpause = () => { document.body.classList.remove('on'); $('icon').setAttribute('d', 'M7 4v16l13-8z'); $('play').ariaLabel = 'Play'; store.set(key, a.currentTime); };
+
+// Tap a phrase: play from it. Double-tap near a side: previous or next sentence.
+let last = { at: 0, x: 0, from: 0 };
+document.addEventListener('click', e => {
+  if (e.target.closest('footer')) return;
+  const now = Date.now(), side = e.clientX < innerWidth * .22 ? -1 : e.clientX > innerWidth * .78 ? 1 : 0;
+  if (side && now - last.at < 350 && Math.abs(e.clientX - last.x) < 40) { getSelection().removeAllRanges(); step(side, last.from); last.at = 0; return play(); }
+  if (!getSelection().isCollapsed) return;
+  last = { at: now, x: e.clientX, from: a.currentTime };
+  const w = e.target.closest('.w') || e.target.closest('p,h2,td')?.querySelector('.w');
+  if (w) { seek(T[w.dataset.p]); play(); }
+});
+for (const ev of ['wheel', 'touchmove']) addEventListener(ev, e => { if (!a.paused && !e.target.closest?.('footer')) setFollow(false); }, { passive: true });
+addEventListener('keydown', e => {
+  if (e.target.closest('select,input,button') || e.ctrlKey || e.metaKey || e.altKey) return;
+  const f = { ' ': toggle, ArrowLeft: () => step(-1), ArrowRight: () => step(1) }[e.key];
+  if (f) { e.preventDefault(); f(); }
+});
+if ('mediaSession' in navigator) {
+  navigator.mediaSession.metadata = new MediaMetadata({ title: document.title });
+  for (const [name, f] of [['play', play], ['pause', () => a.pause()], ['previoustrack', () => step(-1)], ['nexttrack', () => step(1)]])
+    try { navigator.mediaSession.setActionHandler(name, f); } catch {}
+}
+// The audio is inside the page, or in a file beside it. It is loaded whole, so that seeking works on any host.
+const inside = $('mp3').textContent;
+(inside ? Promise.resolve(new Blob([Uint8Array.from(atob(inside), c => c.charCodeAt(0))])) : fetch(D.audio).then(r => { if (!r.ok) throw r.status; return r.blob(); })).then(b => {
+  a.onloadedmetadata = () => { setRate(); a.currentTime = Math.min(+store.get(key) || 0, D.dur - 1); paint(); };
+  a.src = URL.createObjectURL(new Blob([b], { type: 'audio/mpeg' }));
+}).catch(() => { $('clock').textContent = 'Audio failed to load'; });
+}
+</script>
+</body>
+</html>

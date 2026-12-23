@@ -1,0 +1,12 @@
+{
+  "name": "listen-pages",
+  "owner": { "name": "sami-rashid" },
+  "description": "Listen pages: documents that read themselves aloud.",
+  "plugins": [
+    {
+      "name": "listen-pages",
+      "source": "./",
+      "description": "Turn a document or a long reply into a page that reads itself aloud, with soft phrase highlighting."
+    }
+  ]
+}

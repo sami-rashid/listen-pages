@@ -1,0 +1,11 @@
+{
+  "name": "listen-pages",
+  "displayName": "Listen pages",
+  "version": "0.1.0",
+  "description": "Turn a document or a long reply into a page that reads itself aloud, with soft phrase highlighting.",
+  "author": { "name": "sami-rashid", "url": "https://github.com/sami-rashid" },
+  "homepage": "https://github.com/sami-rashid/listen-pages",
+  "repository": "https://github.com/sami-rashid/listen-pages",
+  "license": "MIT",
+  "keywords": ["text-to-speech", "read-aloud", "accessibility", "markdown"]
+}

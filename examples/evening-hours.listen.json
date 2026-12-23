@@ -1,0 +1,27 @@
+{
+  "title": "Evening hours trial",
+  "briefing": [
+    "The evening hours trial mostly worked. Visits rose by about {18%=>18 percent} across three library branches, mainly after half past six, and mainly from people under 30.",
+    "One branch, Hilltop, saw no rise. An early last bus may be the reason, but nobody asked the visitors, so treat that as a guess.",
+    "It also cost {€4.2k=>4,200 euros} more than planned, because of sick cover.",
+    "One thing needs a decision: whether to keep evening hours at Hilltop."
+  ],
+  "say": {
+    "until 21:00": "until 9 in the evening",
+    "~18%": "about 18 percent",
+    "18:30": "half past six",
+    "€4.2k": "4,200 euros",
+    "(see `rota.csv`)": ", as the rota file shows",
+    "€5.1k": "5,100 euros",
+    "€4.8k": "4,800 euros",
+    "€4.9k": "4,900 euros",
+    "19:10": "ten past seven"
+  },
+  "tables": [
+    {
+      "intro": "Next is a table of the three branches. For each one, you'll hear the visits before, the visits in the trial, and the extra cost.",
+      "rows": "{0}. || Before, {1} visits. In the trial, {2}. || Extra cost, {3}."
+    }
+  ],
+  "code": ["One line of Python: the rise is the trial visits minus last year's, divided by last year's."]
+}

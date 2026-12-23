@@ -1,0 +1,38 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "listen-pages"
+dynamic = ["version"]
+description = "Turn a Markdown document into a page that reads itself aloud, with soft phrase highlighting"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10,<3.13"
+dependencies = [
+  "kokoro==0.9.4",
+  "misaki[en]==0.9.4",
+  "torch==2.7.1",          # 2.16 breaks a Kokoro dependency (torch.jit.script is gone)
+  "transformers>=4.50,<6",
+  "spacy>=3.8,<3.9",
+  "numpy>=1.26",
+  "soundfile>=0.13",       # writes constant-bitrate MP3
+  "mcp>=1.10,<2",
+  "pip",                   # Kokoro installs its small English language model with it on first use
+]
+
+[project.urls]
+Homepage = "https://github.com/sami-rashid/listen-pages"
+
+[project.scripts]
+listen-pages = "listen_pages.cli:main"
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.hatch.version]
+path = "src/listen_pages/__init__.py"
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "README.md", "LICENSE"]
